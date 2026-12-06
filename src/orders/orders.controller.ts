@@ -22,6 +22,8 @@ import { PaginationDto } from '../common/dto/pagination.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { GetUser } from '../common/decorators/get-user.decorator';
 import { RoleName } from '../roles/entities/role.entity';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../common/decorators/roles.decorator';
 import { User } from '../users/entities/user.entity';
 import { type UUID } from 'crypto';
 
@@ -100,5 +102,14 @@ export class OrdersController {
   @ApiResponse({ status: 404, description: 'Order not found' })
   cancel(@Param('id', ParseUUIDPipe) id: UUID, @GetUser() user: User) {
     return this.ordersService.cancel(id, user.id);
+  }
+
+  @Patch(':id/confirm-payment')
+  @UseGuards(RolesGuard)
+  @Roles(RoleName.ADMIN, RoleName.SUPERADMIN)
+  @ApiOperation({ summary: 'Confirm an offline payment and reserve stock' })
+  async confirmPayment(@Param('id', ParseUUIDPipe) id: UUID) {
+    await this.ordersService.confirmOfflinePayment(id);
+    return this.ordersService.findOne(id, undefined, true);
   }
 }

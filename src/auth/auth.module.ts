@@ -11,10 +11,15 @@ import { JwtStrategy } from './strategies/jwt.strategy';
 import { TokenBlacklist } from './entities/token-blacklist.entity';
 import { TokenBlacklistService } from './services/token-blacklist.service';
 import { TokenCleanupService } from './services/token-cleanup.service';
+import { PasswordReset } from './entities/password-reset.entity';
+import { User } from '../users/entities/user.entity';
+import { MailModule } from '../mail/mail.module';
+import { PasswordResetService } from './password-reset.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([TokenBlacklist]),
+    TypeOrmModule.forFeature([TokenBlacklist, PasswordReset, User]),
+    MailModule,
     UsersModule,
     RolesModule,
     PassportModule,
@@ -38,6 +43,7 @@ import { TokenCleanupService } from './services/token-cleanup.service';
     JwtStrategy,
     TokenBlacklistService,
     TokenCleanupService,
+    PasswordResetService,
   ],
   exports: [AuthService, TokenBlacklistService],
 })

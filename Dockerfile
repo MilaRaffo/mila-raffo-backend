@@ -30,6 +30,7 @@ RUN npm ci --only=production
 
 # Copy built application from builder stage
 COPY --from=builder /app/dist ./dist
+COPY migrations ./migrations
 
 # Expose the application port
 EXPOSE 3000
@@ -38,4 +39,4 @@ EXPOSE 3000
 ENV NODE_ENV=production
 
 # Start the application
-CMD ["sh", "-c", "node dist/scripts/seed.js && node dist/src/main.js"]
+CMD ["node", "dist/src/main.js"]

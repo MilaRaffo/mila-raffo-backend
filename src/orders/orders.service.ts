@@ -5,7 +5,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, In } from 'typeorm';
+import { Repository, In, Like, MoreThanOrEqual } from 'typeorm';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
 import { Order, OrderStatus, PaymentStatus } from './entities/order.entity';
@@ -16,6 +16,7 @@ import { CouponsService } from '../coupons/coupons.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { ShipmentsService } from '../shipments/shipments.service';
 import { LoggerService } from '../common/services/logger.service';
+import { MailQueueService } from '../mail/mail-queue.service';
 import { PaginationDto } from '../common/dto/pagination.dto';
 import { type UUID } from 'crypto';
 import { PaginatedResult } from '../common/interfaces/paginated-result.interface';
@@ -35,6 +36,7 @@ export class OrdersService {
     private readonly notificationsService: NotificationsService,
     private readonly shipmentsService: ShipmentsService,
     private readonly logger: LoggerService,
+    private readonly mail: MailQueueService,
   ) {
     this.logger.setContext('OrdersService');
   }
@@ -119,10 +121,11 @@ export class OrdersService {
       }
     }
 
-    // Calcular costos (simplificado, aquí puedes agregar lógica de envío e impuestos)
-    const shippingCost = discountAmount > 0 && validCouponCode ? 0 : 10; // Gratis si hay descuento
-    const taxAmount = (subtotal - discountAmount) * 0.08; // 8% tax
-    const total = subtotal - discountAmount + shippingCost + taxAmount;
+    // Los precios publicados ya son finales. El envío y el pago se coordinan
+    // por WhatsApp/Yape/Plin/transferencia en el flujo asistido inicial.
+    const shippingCost = 0;
+    const taxAmount = 0;
+    const total = subtotal - discountAmount;
 
     // Generar número de orden único
     const orderNumber = await this.generateOrderNumber();
@@ -161,17 +164,22 @@ export class OrdersService {
       notes,
     });
 
-    const savedOrder = await this.orderRepository.save(order);
-
-    // Crear items de orden
-    const itemsToSave = orderItems.map((item) =>
-      this.orderItemRepository.create({
-        ...item,
-        orderId: savedOrder.id,
-      }),
-    );
-
-    await this.orderItemRepository.save(itemsToSave);
+    const savedOrder = await this.orderRepository.manager.transaction(async (manager) => {
+      const saved = await manager.getRepository(Order).save(order);
+      await manager.getRepository(OrderItem).save(orderItems.map((item) =>
+        manager.getRepository(OrderItem).create({ ...item, orderId: saved.id }),
+      ));
+      const customer = await manager.getRepository(Order).findOne({ where: { id: saved.id }, relations: ['user'] });
+      if (customer?.user?.email) {
+        await this.mail.enqueue(
+          `order:${saved.id}:requested`, customer.user.email,
+          `Solicitud ${orderNumber} registrada`,
+          `Hola ${customer.user.name}, recibimos tu solicitud ${orderNumber}. Aún no está confirmada. Coordinaremos disponibilidad, envío y pago por WhatsApp.`,
+          manager,
+        );
+      }
+      return saved;
+    });
 
     // Registrar uso de cupón si se aplicó
     if (couponId && discountAmount > 0 && validCouponCode) {
@@ -299,6 +307,14 @@ export class OrdersService {
       );
     }
 
+    if (
+      updateOrderDto.status &&
+      [OrderStatus.CONFIRMED, OrderStatus.PROCESSING, OrderStatus.SHIPPED, OrderStatus.DELIVERED].includes(updateOrderDto.status) &&
+      order.paymentStatus !== PaymentStatus.PAID
+    ) {
+      throw new BadRequestException('Confirm the payment before advancing this order');
+    }
+
     // Actualizar timestamps según estado
     if (updateOrderDto.status === OrderStatus.SHIPPED && !order.shippedAt) {
       order.shippedAt = new Date();
@@ -309,7 +325,17 @@ export class OrdersService {
 
     const prevStatus = order.status;
     Object.assign(order, updateOrderDto);
-    await this.orderRepository.save(order);
+    await this.orderRepository.manager.transaction(async (manager) => {
+      await manager.getRepository(Order).save(order);
+      if (updateOrderDto.status === OrderStatus.SHIPPED && prevStatus !== OrderStatus.SHIPPED && order.user?.email) {
+        await this.mail.enqueue(
+          `order:${order.id}:shipped`, order.user.email,
+          `Pedido ${order.orderNumber} enviado`,
+          `Hola ${order.user.name}, tu pedido ${order.orderNumber} fue enviado.${order.trackingNumber ? ` Número de seguimiento: ${order.trackingNumber}.` : ''} Puedes consultar el estado en tu cuenta de Mila Raffo.`,
+          manager,
+        );
+      }
+    });
 
     const notifiableStatuses: OrderStatus[] = [
       OrderStatus.CONFIRMED,
@@ -366,26 +392,76 @@ export class OrdersService {
     id: UUID,
     paymentStatus: PaymentStatus,
   ): Promise<Order> {
-    const order = await this.orderRepository.findOne({ where: { id } });
+    const { savedOrder, shouldConfirmPayment } =
+      await this.orderRepository.manager.transaction(async (manager) => {
+        await manager.getRepository(Order).createQueryBuilder('order')
+          .setLock('pessimistic_write')
+          .where('order.id = :id', { id })
+          .getOne();
+        const order = await manager.getRepository(Order).findOne({
+          where: { id },
+          relations: ['items', 'user'],
+        });
 
-    if (!order) {
-      throw new NotFoundException(`Order with ID ${id} not found`);
-    }
+        if (!order) {
+          throw new NotFoundException(`Order with ID ${id} not found`);
+        }
 
-    order.paymentStatus = paymentStatus;
+        const shouldConfirmPayment =
+          paymentStatus === PaymentStatus.PAID &&
+          order.paymentStatus !== PaymentStatus.PAID;
 
-    // Si el pago es exitoso, confirmar orden
-    if (paymentStatus === PaymentStatus.PAID) {
-      order.status = OrderStatus.CONFIRMED;
-    }
+        order.paymentStatus = paymentStatus;
 
-    const savedOrder = await this.orderRepository.save(order);
+        // Si el pago es exitoso, confirmar orden y reservar inventario una sola vez.
+        if (shouldConfirmPayment) {
+          for (const item of order.items) {
+            const result = await manager.getRepository(Variant).decrement(
+              { id: item.variantId, stock: MoreThanOrEqual(item.quantity) },
+              'stock',
+              item.quantity,
+            );
 
-    if (paymentStatus === PaymentStatus.PAID) {
+            if (!result.affected) {
+              throw new BadRequestException(
+                `Not enough stock available for SKU ${item.sku}`,
+              );
+            }
+          }
+          order.status = OrderStatus.CONFIRMED;
+          if (order.user?.email) {
+            await this.mail.enqueue(
+              `order:${order.id}:paid`,
+              order.user.email,
+              `Pedido ${order.orderNumber} confirmado`,
+              `Hola ${order.user.name}, confirmamos el pago de tu pedido ${order.orderNumber}. Puedes seguir su estado en tu cuenta de Mila Raffo.`,
+              manager,
+            );
+          }
+        }
+
+        return {
+          savedOrder: await manager.getRepository(Order).save(order),
+          shouldConfirmPayment,
+        };
+      });
+
+    if (shouldConfirmPayment) {
       await this.shipmentsService.createForPaidOrder(savedOrder);
     }
 
     return savedOrder;
+  }
+
+  async confirmOfflinePayment(id: UUID): Promise<void> {
+    const order = await this.orderRepository.findOne({ where: { id } });
+    if (!order) throw new NotFoundException(`Order with ID ${id} not found`);
+    if (order.status === OrderStatus.CANCELLED || order.status === OrderStatus.REFUNDED) {
+      throw new BadRequestException('Cancelled or refunded orders cannot be paid');
+    }
+    if (order.paymentStatus === PaymentStatus.PAID) return;
+
+    await this.updatePaymentStatus(id, PaymentStatus.PAID);
   }
 
   private async generateOrderNumber(): Promise<string> {
@@ -393,20 +469,18 @@ export class OrdersService {
     const year = date.getFullYear().toString().slice(-2);
     const month = (date.getMonth() + 1).toString().padStart(2, '0');
     const day = date.getDate().toString().padStart(2, '0');
+    const prefix = `ORD-${year}${month}${day}`;
 
-    // Contar órdenes del día
-    const startOfDay = new Date(date.setHours(0, 0, 0, 0));
-    const endOfDay = new Date(date.setHours(23, 59, 59, 999));
+    const latestOrder = await this.orderRepository.findOne({
+      where: { orderNumber: Like(`${prefix}-%`) },
+      order: { orderNumber: 'DESC' },
+    });
+    const lastSequence = latestOrder
+      ? Number(latestOrder.orderNumber.split('-').at(-1))
+      : 0;
+    const sequence = (lastSequence + 1).toString().padStart(4, '0');
 
-    const count = await this.orderRepository
-      .createQueryBuilder('order')
-      .where('order.createdAt >= :startOfDay', { startOfDay })
-      .andWhere('order.createdAt <= :endOfDay', { endOfDay })
-      .getCount();
-
-    const sequence = (count + 1).toString().padStart(4, '0');
-
-    return `ORD-${year}${month}${day}-${sequence}`;
+    return `${prefix}-${sequence}`;
   }
 
   private mapOrder(order: Order): Record<string, unknown> {

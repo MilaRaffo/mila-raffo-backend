@@ -58,14 +58,23 @@ npm run start:dev
 
 ---
 
-## GitHub Actions
+## CI/CD de Railway
 
-El repo tiene un workflow en [ci-cd.yml](.github/workflows/ci-cd.yml) que:
+El workflow [ci-cd.yml](.github/workflows/ci-cd.yml) ejecuta pruebas, compila la API y
+construye la imagen Docker en cada PR y push a `main`. En un push a `main`, despliega
+el commit validado al servicio `backend` de `MilaRaffoStore` solo cuando la variable
+del repositorio `RAILWAY_DEPLOY_ENABLED` vale `true` y existe el secreto
+`RAILWAY_TOKEN`. El token debe ser un **Project Token** limitado al entorno
+`production` del proyecto Railway `be2508b1-1ba0-47d0-b8e3-c2b277d134da`.
 
-- valida `lint`, `test` y `build` en cada PR contra `main`
-- publica la imagen con Podman en GHCR cuando hay un push a `main`
+La sincronización de TypeORM debe permanecer desactivada en producción.
+`migrations/20261206-initial-schema.sql` ya se aplicó a la base inicial; no debe
+ejecutarse de nuevo. Los cambios futuros de esquema requieren migraciones SQL
+revisadas antes del despliegue de código que dependa de ellas.
 
-La imagen queda disponible como `ghcr.io/<owner>/<repo>` con tags `latest` y el SHA del commit.
+No conectes además el repositorio como fuente con autodeploy de Railway mientras
+este workflow haga los despliegues: produciría dos despliegues por push. El lint
+no bloquea el pipeline hasta resolver los errores existentes de formato y reglas.
 
 ---
 
@@ -155,3 +164,18 @@ src/
 ## App mobile
 
 El cliente mobile (Expo) vive en `../mila-raffo-app/`. Se conecta a `http://localhost:3000/api/v1`.
+
+## Correo transaccional con Resend
+
+Configura estas variables solo en el backend:
+
+```env
+RESEND_API_KEY=re_...
+RESEND_FROM_EMAIL=Mila Raffo <notificaciones@milaraffo.com>
+CLAIMS_EMAIL=reclamaciones@milaraffo.com
+SITE_URL=https://milaraffo.com
+```
+
+Verifica `milaraffo.com` en Resend y añade los registros DNS que indique su panel antes de usar la dirección remitente. El formulario público `POST /api/v1/claims` envía el reclamo al buzón y una copia al consumidor. Sin configuración de Resend devuelve 503 y la interfaz no anuncia un envío exitoso.
+
+Las reclamaciones, solicitudes de pedido, confirmaciones de pago y enlaces de recuperación se encolan en `outbound_emails`. El worker intenta enviar cada 30 segundos y reintenta los fallos con espera creciente. Aplica `migrations/20261206-mail-queue-and-claims.sql` antes de desplegar con `DB_SYNCHRONIZE=false`. Los correos que lleguen a estado `failed` tras diez intentos requieren revisión operativa. El reset de contraseña vence a los 30 minutos e invalida las sesiones anteriores.

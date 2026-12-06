@@ -9,6 +9,7 @@ import { Product } from '../products/entities/product.entity';
 import { CouponsModule } from '../coupons/coupons.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ShipmentsModule } from '../shipments/shipments.module';
+import { MailModule } from '../mail/mail.module';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { ShipmentsModule } from '../shipments/shipments.module';
     CouponsModule,
     NotificationsModule,
     ShipmentsModule,
+    MailModule,
   ],
   controllers: [OrdersController],
   providers: [OrdersService],

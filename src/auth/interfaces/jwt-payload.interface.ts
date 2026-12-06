@@ -5,4 +5,5 @@ export interface JwtPayload {
   sub: UUID;
   email: string;
   role: RoleName;
+  ver?: number;
 }

@@ -9,6 +9,7 @@ import {
   Req,
   BadRequestException,
 } from '@nestjs/common';
+import { ThrottlerGuard } from '@nestjs/throttler';
 import {
   ApiTags,
   ApiOperation,
@@ -25,11 +26,28 @@ import { GetUser } from '../common/decorators/get-user.decorator';
 import { User } from '../users/entities/user.entity';
 import { RoleName } from '../roles/entities/role.entity';
 import type { Request } from 'express';
+import { PasswordResetService } from './password-reset.service';
+import { RequestPasswordResetDto } from './dto/request-password-reset.dto';
+import { CompletePasswordResetDto } from './dto/complete-password-reset.dto';
 
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(private readonly authService: AuthService, private readonly passwordReset: PasswordResetService) {}
+
+  @Post('password-reset/request')
+  @UseGuards(ThrottlerGuard)
+  @HttpCode(HttpStatus.OK)
+  requestPasswordReset(@Body() dto: RequestPasswordResetDto) {
+    return this.passwordReset.request(dto.email);
+  }
+
+  @Post('password-reset/complete')
+  @UseGuards(ThrottlerGuard)
+  @HttpCode(HttpStatus.OK)
+  completePasswordReset(@Body() dto: CompletePasswordResetDto) {
+    return this.passwordReset.complete(dto.token, dto.newPassword);
+  }
 
   @Post('register')
   @ApiOperation({

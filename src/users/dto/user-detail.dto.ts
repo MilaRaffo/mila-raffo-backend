@@ -53,6 +53,12 @@ export class UserDetailDto {
   @ApiProperty()
   email: string;
 
+  @ApiProperty({ nullable: true })
+  phone?: string;
+
+  @ApiProperty()
+  roleId: string;
+
   @ApiProperty()
   role: string;
 
@@ -68,6 +74,8 @@ export class UserDetailDto {
     dto.name = user.name;
     dto.lastName = user.lastName;
     dto.email = user.email;
+    dto.phone = user.phone;
+    dto.roleId = user.roleId;
     dto.role = user.role?.name ?? '';
     dto.isActive = user.isActive;
     dto.addresses = (user.addresses || []).map((address) => ({

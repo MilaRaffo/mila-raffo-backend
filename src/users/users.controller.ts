@@ -36,8 +36,8 @@ export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
   @Post()
-  @Roles(RoleName.SUPERADMIN, RoleName.ADMIN)
-  @ApiOperation({ summary: 'Create a new user (Admin only in production)' })
+  @Roles(RoleName.SUPERADMIN)
+  @ApiOperation({ summary: 'Create a new user (Superadmin only)' })
   @ApiResponse({ status: 201, description: 'User created successfully' })
   @ApiResponse({ status: 409, description: 'Email already exists' })
   create(@Body() createUserDto: CreateUserDto) {
@@ -62,7 +62,7 @@ export class UsersController {
   }
 
   @Patch(':id')
-  @Roles(RoleName.SUPERADMIN, RoleName.ADMIN)
+  @Roles(RoleName.SUPERADMIN)
   @ApiOperation({ summary: 'Update a user' })
   @ApiResponse({ status: 200, description: 'User updated successfully' })
   @ApiResponse({ status: 404, description: 'User not found' })
@@ -75,7 +75,7 @@ export class UsersController {
   }
 
   @Delete(':id')
-  @Roles(RoleName.SUPERADMIN, RoleName.ADMIN)
+  @Roles(RoleName.SUPERADMIN)
   @ApiOperation({ summary: 'Soft delete a user' })
   @ApiResponse({ status: 200, description: 'User deleted successfully' })
   @ApiResponse({ status: 404, description: 'User not found' })

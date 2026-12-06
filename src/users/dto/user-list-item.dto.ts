@@ -16,6 +16,9 @@ export class UserListItemDto {
   email: string;
 
   @ApiProperty({ example: 'client' })
+  roleId: string;
+
+  @ApiProperty({ example: 'client' })
   role: string;
 
   @ApiProperty({ example: true })
@@ -27,6 +30,7 @@ export class UserListItemDto {
     dto.name = user.name;
     dto.lastName = user.lastName;
     dto.email = user.email;
+    dto.roleId = user.roleId;
     dto.role = user.role?.name ?? '';
     dto.isActive = user.isActive;
     return dto;

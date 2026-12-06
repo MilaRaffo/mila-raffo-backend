@@ -36,10 +36,10 @@ export class CreateAddressDto {
   stateProvince: string;
 
   @ApiProperty({ example: '10001' })
+  @IsOptional()
   @IsString()
-  @MinLength(3)
   @MaxLength(20)
-  postalCode: string;
+  postalCode?: string;
 
   @ApiProperty({ example: 'United States' })
   @IsString()
@@ -50,8 +50,8 @@ export class CreateAddressDto {
   @ApiPropertyOptional({ example: '+1234567890' })
   @IsOptional()
   @IsString()
-  @Matches(/^\+?[1-9]\d{1,14}$/, {
-    message: 'Phone must be a valid international phone number',
+  @Matches(/^[+()0-9\s-]{6,20}$/, {
+    message: 'Phone must be a valid phone number',
   })
   phone?: string;
 

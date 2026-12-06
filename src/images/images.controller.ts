@@ -12,6 +12,7 @@ import {
   UploadedFile,
   BadRequestException,
   ParseUUIDPipe,
+  StreamableFile,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
@@ -108,6 +109,12 @@ export class ImagesController {
     @Query() paginationDto: PaginationDto,
   ) {
     return this.imagesService.findByVariant(variantId, paginationDto);
+  }
+
+  @Get('files/:fileName')
+  @ApiOperation({ summary: 'Serve a product image' })
+  getFile(@Param('fileName') fileName: string): Promise<StreamableFile> {
+    return this.imagesService.getFile(fileName);
   }
 
   @Get(':id')

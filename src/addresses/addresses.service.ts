@@ -25,7 +25,8 @@ export class AddressesService {
       await this.unsetDefaultAddresses(userId);
     }
 
-    const { latitude, longitude, ...addressData } = createAddressDto;
+    const { latitude, longitude, postalCode, ...addressData } =
+      createAddressDto;
     const normalizedCoordinates = this.normalizeCoordinates(
       latitude,
       longitude,
@@ -33,6 +34,7 @@ export class AddressesService {
 
     const address = this.addressRepository.create({
       ...addressData,
+      postalCode: postalCode ?? '',
       ...normalizedCoordinates,
       user: { id: userId } as User,
     });

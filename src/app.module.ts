@@ -34,6 +34,7 @@ import { WishlistModule } from './wishlist/wishlist.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ShipmentsModule } from './shipments/shipments.module';
 import { LoggerModule } from './common/services/logger.module';
+import { ClaimsModule } from './claims/claims.module';
 
 // Common
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
@@ -90,6 +91,7 @@ import { BusinessLogInterceptor } from './common/interceptors/business-log.inter
     WishlistModule,
     NotificationsModule,
     ShipmentsModule,
+    ClaimsModule,
   ],
   controllers: [AppController],
   providers: [

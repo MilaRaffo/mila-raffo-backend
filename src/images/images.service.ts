@@ -3,6 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
   InternalServerErrorException,
+  StreamableFile,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
@@ -11,6 +12,7 @@ import {
   S3Client,
   PutObjectCommand,
   DeleteObjectCommand,
+  GetObjectCommand,
 } from '@aws-sdk/client-s3';
 import { Image } from './entities/image.entity';
 import { CreateImageDto } from './dto/create-image.dto';
@@ -24,6 +26,7 @@ export class ImagesService {
   private s3Client: S3Client;
   private bucket: string;
   private region: string;
+  private publicApiUrl: string;
 
   constructor(
     @InjectRepository(Image)
@@ -35,6 +38,7 @@ export class ImagesService {
       this.configService.get<string>('s3.secretAccessKey');
     this.region = this.configService.get<string>('s3.region', 'us-east-1');
     this.bucket = this.configService.get<string>('s3.bucket') || '';
+    this.publicApiUrl = (this.configService.get<string>('PUBLIC_API_URL') || '').replace(/\/$/, '');
 
     // Log S3 configuration (without sensitive data)
     console.log('[Images] S3 Configuration:', {
@@ -58,6 +62,7 @@ export class ImagesService {
 
     this.s3Client = new S3Client({
       region: this.region,
+      endpoint: this.configService.get<string>('s3.endpoint') || undefined,
       credentials:
         accessKeyId && secretAccessKey
           ? {
@@ -176,12 +181,43 @@ export class ImagesService {
   }
 
   private getPublicUrl(key: string): string {
+    if (this.publicApiUrl) {
+      return `${this.publicApiUrl}/images/files/${encodeURIComponent(key.replace(/^images\//, ''))}`;
+    }
     return `https://${this.bucket}.s3.${this.region}.amazonaws.com/${key}`;
+  }
+
+  async getFile(fileName: string): Promise<StreamableFile> {
+    if (!/^[a-zA-Z0-9._-]+$/.test(fileName) || fileName.includes('..')) {
+      throw new BadRequestException('Invalid image filename');
+    }
+    try {
+      const object = await this.s3Client.send(new GetObjectCommand({
+        Bucket: this.bucket,
+        Key: `images/${fileName}`,
+      }));
+      if (!object.Body) throw new NotFoundException('Image file not found');
+      const bytes = await object.Body.transformToByteArray();
+      return new StreamableFile(Buffer.from(bytes), {
+        type: object.ContentType || 'application/octet-stream',
+      });
+    } catch (error: unknown) {
+      if (error instanceof Error && (error.name === 'NoSuchKey' || error.name === 'NotFound')) {
+        throw new NotFoundException('Image file not found');
+      }
+      throw error;
+    }
   }
 
   private extractKeyFromUrl(url: string): string | null {
     try {
       const urlObj = new URL(url);
+      if (this.publicApiUrl && url.startsWith(`${this.publicApiUrl}/images/files/`)) {
+        const fileName = decodeURIComponent(urlObj.pathname.split('/').pop() || '');
+        return /^[a-zA-Z0-9._-]+$/.test(fileName) && !fileName.includes('..')
+          ? `images/${fileName}`
+          : null;
+      }
       const pathname = urlObj.pathname;
 
       // For AWS S3 virtual-hosted-style URLs: https://bucket.s3.region.amazonaws.com/key

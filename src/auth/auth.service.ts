@@ -154,6 +154,8 @@ export class AuthService {
       const user = await this.usersService.getUserById(payload.sub);
       if (!user || !user.isActive)
         throw new UnauthorizedException('Invalid refresh token');
+      if ((payload.ver ?? 0) !== user.tokenVersion)
+        throw new UnauthorizedException('Refresh token has been revoked');
 
       const newPayload = this.buildPayload(user);
 
@@ -187,6 +189,7 @@ export class AuthService {
       sub: user.id,
       email: user.email,
       role: user.role.name,
+      ver: user.tokenVersion,
     };
   }
 
