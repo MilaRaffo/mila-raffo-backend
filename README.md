@@ -61,20 +61,18 @@ npm run start:dev
 ## CI/CD de Railway
 
 El workflow [ci-cd.yml](.github/workflows/ci-cd.yml) ejecuta pruebas, compila la API y
-construye la imagen Docker en cada PR y push a `main`. En un push a `main`, despliega
-el commit validado al servicio `backend` de `MilaRaffoStore` solo cuando la variable
-del repositorio `RAILWAY_DEPLOY_ENABLED` vale `true` y existe el secreto
-`RAILWAY_TOKEN`. El token debe ser un **Project Token** limitado al entorno
-`production` del proyecto Railway `be2508b1-1ba0-47d0-b8e3-c2b277d134da`.
+construye la imagen Docker en cada PR y push a `main`. El servicio `backend` de
+`MilaRaffoStore` está conectado a este repositorio y su trigger de Railway tiene
+**Wait for CI** activado: un push a `main` solo se despliega cuando GitHub Actions
+termina correctamente. No se requiere un token de Railway en GitHub.
 
 La sincronización de TypeORM debe permanecer desactivada en producción.
 `migrations/20261206-initial-schema.sql` ya se aplicó a la base inicial; no debe
 ejecutarse de nuevo. Los cambios futuros de esquema requieren migraciones SQL
 revisadas antes del despliegue de código que dependa de ellas.
 
-No conectes además el repositorio como fuente con autodeploy de Railway mientras
-este workflow haga los despliegues: produciría dos despliegues por push. El lint
-no bloquea el pipeline hasta resolver los errores existentes de formato y reglas.
+El lint no bloquea el pipeline hasta resolver los errores existentes de formato y
+reglas. Tras cada despliegue, comprueba la API pública y el catálogo en Railway.
 
 ---
 

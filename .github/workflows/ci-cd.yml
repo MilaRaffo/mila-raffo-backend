@@ -1,4 +1,4 @@
-name: Backend CI/CD
+name: Backend CI
 
 on:
   pull_request:
@@ -25,25 +25,3 @@ jobs:
       - run: npm run build
       - name: Verify production image
         run: docker build -t mila-raffo-backend:ci .
-
-  deploy:
-    name: Deploy backend to Railway
-    needs: validate
-    if: github.event_name == 'push' && vars.RAILWAY_DEPLOY_ENABLED == 'true'
-    runs-on: ubuntu-latest
-    environment: production
-    concurrency:
-      group: mila-raffo-backend-production
-      cancel-in-progress: false
-    env:
-      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Check deploy credential
-        run: test -n "$RAILWAY_TOKEN"
-      - name: Install Railway CLI
-        run: npm install --global @railway/cli
-      - name: Deploy tested commit
-        run: railway up --yes --project be2508b1-1ba0-47d0-b8e3-c2b277d134da --environment production --service backend
-      - name: Check public API
-        run: curl --fail --silent --show-error --retry 5 --retry-delay 3 'https://backend-production-24b1a5e5.up.railway.app/api/v1/products?limit=1' --output /dev/null
