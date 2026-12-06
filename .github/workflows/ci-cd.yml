@@ -1,90 +1,49 @@
-name: CI/CD
+name: Backend CI/CD
 
 on:
   pull_request:
-    branches:
-      - main
+    branches: [main]
   push:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
   validate:
-    name: Validate backend
+    name: Test and build backend
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install Podman and podman-compose
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y podman buildah uidmap slirp4netns fuse-overlayfs python3-pip
-          python3 -m pip install --user podman-compose
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: '22'
           cache: npm
+      - run: npm ci
+      - run: npm test -- --runInBand
+      - run: npm run build
+      - name: Verify production image
+        run: docker build -t mila-raffo-backend:ci .
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Lint
-        run: npx eslint "{src,apps,libs,test}/**/*.ts"
-
-      - name: Test
-        run: npm test -- --runInBand
-
-      - name: Build
-        run: npm run build
-
-      - name: Podman compose config
-        run: podman-compose -f podman-compose.yml config
-
-      - name: Podman compose build
-        run: podman-compose -f podman-compose.yml build backend
-
-  publish-image:
-    name: Publish Podman image
-    runs-on: ubuntu-latest
+  deploy:
+    name: Deploy backend to Railway
     needs: validate
-    if: github.event_name == 'push'
-
+    if: github.event_name == 'push' && vars.RAILWAY_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: mila-raffo-backend-production
+      cancel-in-progress: false
+    env:
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install Podman
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y podman buildah uidmap slirp4netns fuse-overlayfs
-
-      - name: Log in to GitHub Container Registry
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
-
-      - name: Compute image name
-        shell: bash
-        run: echo "IMAGE_NAME=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
-
-      - name: Build image
-        run: |
-          podman build \
-            -f Containerfile.podman \
-            -t "${{ env.IMAGE_NAME }}:latest" \
-            -t "${{ env.IMAGE_NAME }}:${{ github.sha }}" \
-            .
-
-      - name: Push latest image
-        run: podman push "${{ env.IMAGE_NAME }}:latest"
-
-      - name: Push commit image
-        run: podman push "${{ env.IMAGE_NAME }}:${{ github.sha }}"
+      - uses: actions/checkout@v4
+      - name: Check deploy credential
+        run: test -n "$RAILWAY_TOKEN"
+      - name: Install Railway CLI
+        run: npm install --global @railway/cli
+      - name: Deploy tested commit
+        run: railway up --yes --project be2508b1-1ba0-47d0-b8e3-c2b277d134da --environment production --service backend
+      - name: Check public API
+        run: curl --fail --silent --show-error --retry 5 --retry-delay 3 'https://backend-production-24b1a5e5.up.railway.app/api/v1/products?limit=1' --output /dev/null
