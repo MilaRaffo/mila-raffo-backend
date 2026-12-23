@@ -125,7 +125,7 @@ Response HTTP
 
 - **Prefijo global:** `api/v1` (configurable via `API_PREFIX` env).
 - **CORS:** Acepta origenes configurables via `CORS_ORIGIN`; por defecto localhost 3000, 3001, 5173, 5174.
-- **Rate limiting:** TTL y limite configurables via `THROTTLE_TTL` y `THROTTLE_LIMIT`.
+- **Rate limiting:** TTL y limite configurables via `THROTTLE_TTL` y `THROTTLE_LIMIT`. Se aplica a login, registro, recuperacion de contrasena y reclamos, por IP del cliente (`X-Real-IP`).
 - **Sincronizacion DB:** `synchronize: true` si `DB_SYNCHRONIZE=true` o `NODE_ENV=development`.
 
 ---

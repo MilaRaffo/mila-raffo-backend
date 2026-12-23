@@ -37,6 +37,7 @@ import { LoggerModule } from './common/services/logger.module';
 import { ClaimsModule } from './claims/claims.module';
 
 // Common
+import { getClientIp } from './common/utils/client-ip';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor';
 import { HttpLoggingInterceptor } from './common/interceptors/http-logging.interceptor';
@@ -60,12 +61,16 @@ import { BusinessLogInterceptor } from './common/interceptors/business-log.inter
     ScheduleModule.forRoot(),
 
     // Rate limiting
-    ThrottlerModule.forRoot([
-      {
-        ttl: parseInt(process.env.THROTTLE_TTL || '60', 10) * 1000,
-        limit: parseInt(process.env.THROTTLE_LIMIT || '10', 10),
-      },
-    ]),
+    ThrottlerModule.forRoot({
+      throttlers: [
+        {
+          ttl: parseInt(process.env.THROTTLE_TTL || '60', 10) * 1000,
+          limit: parseInt(process.env.THROTTLE_LIMIT || '10', 10),
+        },
+      ],
+      getTracker: getClientIp,
+      errorMessage: 'Demasiados intentos. Espera un minuto y vuelve a probar.',
+    }),
 
     // Common modules
     LoggerModule,

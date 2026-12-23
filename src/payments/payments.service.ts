@@ -42,6 +42,10 @@ export class PaymentsService {
   ): Promise<Record<string, unknown>> {
     const { orderId, method } = createPaymentDto;
 
+    if (method === PaymentMethod.TEST && !this.isTestPaymentAllowed()) {
+      throw new BadRequestException('Método de pago no disponible');
+    }
+
     // Verificar que la orden existe y pertenece al usuario
     const order = await this.orderRepository.findOne({
       where: { id: orderId },
@@ -79,6 +83,11 @@ export class PaymentsService {
     // Aquí se integrarían otros métodos de pago reales
     // Por ahora, solo devolvemos el pago pendiente
     return this.findOne(savedPayment.id, userId);
+  }
+
+  // Solo entornos locales: si NODE_ENV falta o es otro valor, se rechaza.
+  private isTestPaymentAllowed(): boolean {
+    return ['development', 'test'].includes(process.env.NODE_ENV ?? '');
   }
 
   private async getOrCreatePayment(

@@ -54,7 +54,7 @@ export class OrdersService {
     }
 
     // Obtener variantes con productos
-    const variantIds = items.map((item) => item.variantId);
+    const variantIds = [...new Set(items.map((item) => item.variantId))];
     const variants = await this.variantRepository.find({
       where: { id: In(variantIds) },
       relations: ['product'],
@@ -68,7 +68,20 @@ export class OrdersService {
     for (const variant of variants) {
       if (!variant.isAvailable || !variant.product.available) {
         throw new BadRequestException(
-          `Product ${variant.product.name} is not available`,
+          `${variant.product.name} no está disponible`,
+        );
+      }
+
+      // Una misma variante puede venir en varias líneas. El stock se reserva
+      // al confirmar el pago; aquí solo se evita aceptar pedidos imposibles.
+      const requested = items
+        .filter((item) => item.variantId === variant.id)
+        .reduce((sum, item) => sum + item.quantity, 0);
+      if (requested > variant.stock) {
+        throw new BadRequestException(
+          variant.stock > 0
+            ? `Solo quedan ${variant.stock} unidades de ${variant.product.name}`
+            : `${variant.product.name} está agotado`,
         );
       }
     }
@@ -149,7 +162,7 @@ export class OrdersService {
       shippingApartment: shippingAddress.apartment,
       shippingCity: shippingAddress.city,
       shippingStateProvince: shippingAddress.stateProvince,
-      shippingPostalCode: shippingAddress.postalCode,
+      shippingPostalCode: shippingAddress.postalCode ?? '',
       shippingCountry: shippingAddress.country,
       shippingPhone: shippingAddress.phone,
       billingFirstName: billingAddress.firstName,
@@ -158,7 +171,7 @@ export class OrdersService {
       billingApartment: billingAddress.apartment,
       billingCity: billingAddress.city,
       billingStateProvince: billingAddress.stateProvince,
-      billingPostalCode: billingAddress.postalCode,
+      billingPostalCode: billingAddress.postalCode ?? '',
       billingCountry: billingAddress.country,
       billingPhone: billingAddress.phone,
       notes,

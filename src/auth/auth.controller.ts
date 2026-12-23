@@ -50,6 +50,7 @@ export class AuthController {
   }
 
   @Post('register')
+  @UseGuards(ThrottlerGuard)
   @ApiOperation({
     summary: 'Register a new user',
     description: 'Creates a new user account with CLIENT role by default',
@@ -78,6 +79,7 @@ export class AuthController {
   }
 
   @Post('login')
+  @UseGuards(ThrottlerGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Login with email and password',
@@ -110,6 +112,7 @@ export class AuthController {
   }
 
   @Post('admin/login')
+  @UseGuards(ThrottlerGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Login for admin panel (admin and superadmin only)',
