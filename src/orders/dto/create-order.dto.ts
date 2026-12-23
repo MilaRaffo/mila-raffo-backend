@@ -1,7 +1,7 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsString,
-  IsNumber,
+  IsInt,
   IsOptional,
   IsUUID,
   IsArray,
@@ -20,7 +20,7 @@ export class OrderItemDto {
   variantId: UUID;
 
   @ApiProperty({ example: 2 })
-  @IsNumber()
+  @IsInt()
   @Min(1)
   quantity: number;
 
@@ -71,11 +71,11 @@ export class AddressInfoDto {
   @MaxLength(100)
   stateProvince: string;
 
-  @ApiProperty({ example: '10001' })
+  @ApiPropertyOptional({ example: '15074' })
+  @IsOptional()
   @IsString()
-  @MinLength(3)
   @MaxLength(20)
-  postalCode: string;
+  postalCode?: string;
 
   @ApiProperty({ example: 'United States' })
   @IsString()
@@ -83,7 +83,12 @@ export class AddressInfoDto {
   @MaxLength(100)
   country: string;
 
-  @ApiPropertyOptional({ example: '+1234567890' })
+  @ApiPropertyOptional({ example: '+51 987 654 321' })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string'
+      ? value.replace(/[\s()-]/g, '') || undefined
+      : value,
+  )
   @IsOptional()
   @IsString()
   @Matches(/^\+?[1-9]\d{1,14}$/)

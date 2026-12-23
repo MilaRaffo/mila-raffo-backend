@@ -258,7 +258,7 @@ Todos requieren `JWT`.
 ```json
 { "orderId": "uuid", "method": "test" }
 ```
-Solo el metodo `test` procesa pagos actualmente (simulacion 95% exito).
+El metodo `test` simula el pago (95% exito) y solo funciona con `NODE_ENV=development` o `test`; en cualquier otro entorno responde 400.
 
 **Alerta:** El endpoint de webhook requiere JWT, lo que impide que gateways reales (Stripe, MercadoPago) envien notificaciones.
 
