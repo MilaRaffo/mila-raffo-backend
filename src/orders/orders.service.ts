@@ -3,9 +3,10 @@ import {
   NotFoundException,
   BadRequestException,
   ForbiddenException,
+  ConflictException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, In, Like, MoreThanOrEqual } from 'typeorm';
+import { EntityManager, Repository, In, Like, MoreThanOrEqual } from 'typeorm';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
 import { Order, OrderStatus, PaymentStatus } from './entities/order.entity';
@@ -321,6 +322,14 @@ export class OrdersService {
     }
 
     if (
+      order.status === OrderStatus.CANCELLED &&
+      updateOrderDto.status &&
+      updateOrderDto.status !== OrderStatus.CANCELLED
+    ) {
+      throw new BadRequestException('Cancelled orders cannot be reopened');
+    }
+
+    if (
       updateOrderDto.status &&
       [OrderStatus.CONFIRMED, OrderStatus.PROCESSING, OrderStatus.SHIPPED, OrderStatus.DELIVERED].includes(updateOrderDto.status) &&
       order.paymentStatus !== PaymentStatus.PAID
@@ -337,8 +346,17 @@ export class OrdersService {
     }
 
     const prevStatus = order.status;
+    const prevPaymentStatus = order.paymentStatus;
     Object.assign(order, updateOrderDto);
     await this.orderRepository.manager.transaction(async (manager) => {
+      await this.lockUnchanged(manager, id, prevStatus, prevPaymentStatus);
+      if (
+        updateOrderDto.status === OrderStatus.CANCELLED &&
+        [OrderStatus.CONFIRMED, OrderStatus.PROCESSING].includes(prevStatus) &&
+        [PaymentStatus.PAID, PaymentStatus.REFUNDED].includes(prevPaymentStatus)
+      ) {
+        await this.returnStock(manager, id);
+      }
       await manager.getRepository(Order).save(order);
       if (updateOrderDto.status === OrderStatus.SHIPPED && prevStatus !== OrderStatus.SHIPPED && order.user?.email) {
         await this.mail.enqueue(
@@ -382,15 +400,22 @@ export class OrdersService {
   async cancel(id: UUID, userId: UUID): Promise<Record<string, unknown>> {
     const order = await this.findOneEntity(id, userId);
 
-    // Solo se puede cancelar si está pending o confirmed
-    if (![OrderStatus.PENDING, OrderStatus.CONFIRMED].includes(order.status)) {
+    // Un pedido pagado implica devolver dinero y stock: lo cancela un administrador
+    if (
+      order.status !== OrderStatus.PENDING ||
+      order.paymentStatus === PaymentStatus.PAID
+    ) {
       throw new BadRequestException(
-        'Only pending or confirmed orders can be cancelled',
+        'Este pedido ya no se puede cancelar desde tu cuenta. Escríbenos para ayudarte.',
       );
     }
 
-    order.status = OrderStatus.CANCELLED;
-    await this.orderRepository.save(order);
+    await this.orderRepository.manager.transaction(async (manager) => {
+      await this.lockUnchanged(manager, id, order.status, order.paymentStatus);
+      await manager
+        .getRepository(Order)
+        .update({ id }, { status: OrderStatus.CANCELLED });
+    });
 
     void this.notificationsService.sendToUserIfOrdersEnabled(userId, {
       title: `Pedido #${order.orderNumber}`,
@@ -399,6 +424,38 @@ export class OrdersService {
     });
 
     return this.findOne(id, userId);
+  }
+
+  /** Bloquea el pedido y falla si otra operación lo cambió desde que se leyó. */
+  private async lockUnchanged(
+    manager: EntityManager,
+    id: UUID,
+    status: OrderStatus,
+    paymentStatus: PaymentStatus,
+  ): Promise<void> {
+    const current = await manager
+      .getRepository(Order)
+      .createQueryBuilder('order')
+      .setLock('pessimistic_write')
+      .where('order.id = :id', { id })
+      .getOne();
+
+    if (current?.status !== status || current.paymentStatus !== paymentStatus) {
+      throw new ConflictException(
+        'El pedido cambió mientras lo editabas. Vuelve a cargarlo.',
+      );
+    }
+  }
+
+  private async returnStock(manager: EntityManager, id: UUID): Promise<void> {
+    const items = await manager
+      .getRepository(OrderItem)
+      .find({ where: { orderId: id } });
+    for (const { variantId, quantity } of items) {
+      await manager
+        .getRepository(Variant)
+        .increment({ id: variantId }, 'stock', quantity);
+    }
   }
 
   async updatePaymentStatus(
