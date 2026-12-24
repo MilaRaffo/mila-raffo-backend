@@ -7,6 +7,7 @@ import {
   Param,
   Delete,
   Query,
+  Res,
   UseGuards,
   UseInterceptors,
   UploadedFile,
@@ -14,6 +15,7 @@ import {
   ParseUUIDPipe,
   StreamableFile,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiTags,
@@ -113,8 +115,16 @@ export class ImagesController {
 
   @Get('files/:fileName')
   @ApiOperation({ summary: 'Serve a product image' })
-  getFile(@Param('fileName') fileName: string): Promise<StreamableFile> {
-    return this.imagesService.getFile(fileName);
+  async getFile(
+    @Param('fileName') fileName: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    const file = await this.imagesService.getFile(fileName);
+    // Each upload gets a new file name, so the content never changes
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    // The admin panel shows these photos from another domain
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    return file;
   }
 
   @Get(':id')
