@@ -192,6 +192,7 @@ export class OrdersService {
           manager,
         );
       }
+      await this.notifyBusiness(manager, saved, orderItems, customer?.user?.email);
       return saved;
     });
 
@@ -315,7 +316,12 @@ export class OrdersService {
     const order = await this.findOneEntity(id, userId, isAdmin);
 
     // Solo admin puede actualizar status y tracking
-    if (!isAdmin && (updateOrderDto.status || updateOrderDto.trackingNumber)) {
+    if (
+      !isAdmin &&
+      (updateOrderDto.status ||
+        updateOrderDto.trackingNumber ||
+        updateOrderDto.shippingCost != null)
+    ) {
       throw new ForbiddenException(
         'Only administrators can update order status and tracking',
       );
@@ -345,9 +351,32 @@ export class OrdersService {
       order.deliveredAt = new Date();
     }
 
+    const { shippingCost, ...changes } = updateOrderDto;
+    if (shippingCost != null && shippingCost !== Number(order.shippingCost)) {
+      if (
+        order.status !== OrderStatus.PENDING ||
+        [PaymentStatus.PAID, PaymentStatus.REFUNDED].includes(
+          order.paymentStatus,
+        )
+      ) {
+        throw new BadRequestException(
+          'El costo de envío solo se puede cambiar antes de confirmar el pago',
+        );
+      }
+      order.shippingCost = shippingCost;
+      order.total = Number(
+        (
+          Number(order.subtotal) -
+          Number(order.discountAmount) +
+          Number(order.taxAmount) +
+          shippingCost
+        ).toFixed(2),
+      );
+    }
+
     const prevStatus = order.status;
     const prevPaymentStatus = order.paymentStatus;
-    Object.assign(order, updateOrderDto);
+    Object.assign(order, changes);
     await this.orderRepository.manager.transaction(async (manager) => {
       await this.lockUnchanged(manager, id, prevStatus, prevPaymentStatus);
       if (
@@ -424,6 +453,51 @@ export class OrdersService {
     });
 
     return this.findOne(id, userId);
+  }
+
+  /** Avisa al negocio de una solicitud nueva. */
+  private async notifyBusiness(
+    manager: EntityManager,
+    order: Order,
+    items: Partial<OrderItem>[],
+    customerEmail?: string,
+  ): Promise<void> {
+    const inbox = process.env.ORDERS_EMAIL;
+    if (!inbox) {
+      this.logger.warn('ORDERS_EMAIL is not configured: new order not notified');
+      return;
+    }
+
+    const address = [
+      order.shippingStreetAddress,
+      order.shippingApartment,
+      order.shippingCity,
+      order.shippingStateProvince,
+      order.shippingCountry,
+    ].filter(Boolean);
+    await this.mail.enqueue(
+      `order:${order.id}:business`,
+      inbox,
+      `Nuevo pedido ${order.orderNumber}`,
+      [
+        `Nuevo pedido ${order.orderNumber}`,
+        `Cliente: ${order.shippingFirstName} ${order.shippingLastName}`,
+        `WhatsApp: ${order.shippingPhone || 'No indicado'}`,
+        `Correo: ${customerEmail || 'No indicado'}`,
+        `Dirección: ${address.join(', ')}`,
+        '',
+        ...items.map(
+          (item) =>
+            `- ${item.productName} (${item.sku}) x${item.quantity}: S/ ${Number(item.total).toFixed(2)}`,
+        ),
+        '',
+        `Total sin envío: S/ ${Number(order.total).toFixed(2)}`,
+        `Notas: ${order.notes || 'Ninguna'}`,
+        '',
+        'Coordina disponibilidad, envío y pago con el cliente. Registra el costo de envío en el panel antes de confirmar el pago.',
+      ].join('\n'),
+      manager,
+    );
   }
 
   /** Bloquea el pedido y falla si otra operación lo cambió desde que se leyó. */
@@ -559,11 +633,11 @@ export class OrdersService {
       orderNumber: order.orderNumber,
       status: order.status,
       paymentStatus: order.paymentStatus,
-      subtotal: order.subtotal,
-      discountAmount: order.discountAmount,
-      shippingCost: order.shippingCost,
-      taxAmount: order.taxAmount,
-      total: order.total,
+      subtotal: Number(order.subtotal),
+      discountAmount: Number(order.discountAmount),
+      shippingCost: Number(order.shippingCost),
+      taxAmount: Number(order.taxAmount),
+      total: Number(order.total),
       couponCode: order.couponCode,
       trackingNumber: order.trackingNumber,
       shippedAt: order.shippedAt,
@@ -614,10 +688,10 @@ export class OrdersService {
         productName: item.productName,
         sku: item.sku,
         quantity: item.quantity,
-        unitPrice: item.unitPrice,
-        subtotal: item.subtotal,
-        discount: item.discount,
-        total: item.total,
+        unitPrice: Number(item.unitPrice),
+        subtotal: Number(item.subtotal),
+        discount: Number(item.discount),
+        total: Number(item.total),
         variant: item.variant
           ? {
               id: item.variant.id,
