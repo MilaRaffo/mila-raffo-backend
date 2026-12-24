@@ -171,9 +171,12 @@ Configura estas variables solo en el backend:
 RESEND_API_KEY=re_...
 RESEND_FROM_EMAIL=Mila Raffo <notificaciones@milaraffo.com>
 CLAIMS_EMAIL=reclamaciones@milaraffo.com
+ORDERS_EMAIL=pedidos@milaraffo.com
 SITE_URL=https://milaraffo.com
 ```
 
 Verifica `milaraffo.com` en Resend y añade los registros DNS que indique su panel antes de usar la dirección remitente. El formulario público `POST /api/v1/claims` envía el reclamo al buzón y una copia al consumidor. Sin configuración de Resend devuelve 503 y la interfaz no anuncia un envío exitoso.
+
+`ORDERS_EMAIL` recibe un aviso por cada pedido nuevo. Si falta, el pedido se registra igual y queda una advertencia en los logs.
 
 Las reclamaciones, solicitudes de pedido, confirmaciones de pago y enlaces de recuperación se encolan en `outbound_emails`. El worker intenta enviar cada 30 segundos y reintenta los fallos con espera creciente. Aplica `migrations/20261206-mail-queue-and-claims.sql` antes de desplegar con `DB_SYNCHRONIZE=false`. Los correos que lleguen a estado `failed` tras diez intentos requieren revisión operativa. El reset de contraseña vence a los 30 minutos e invalida las sesiones anteriores.
