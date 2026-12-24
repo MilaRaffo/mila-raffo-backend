@@ -20,6 +20,7 @@ import { UpdateImageDto } from './dto/update-image.dto';
 import { PaginationDto } from '../common/dto/pagination.dto';
 import { PaginatedResult } from '../common/interfaces/paginated-result.interface';
 import { UUID } from 'crypto';
+import { prepareImage } from './prepare-image';
 
 @Injectable()
 export class ImagesService {
@@ -92,6 +93,8 @@ export class ImagesService {
       throw new BadRequestException('No file provided');
     }
 
+    const body = await prepareImage(file.buffer);
+
     try {
       // Validate S3 configuration
       if (!this.bucket) {
@@ -103,20 +106,19 @@ export class ImagesService {
       );
 
       // Generate unique file name
-      const fileExtension = file.originalname.split('.').pop();
-      const fileName = `${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExtension}`;
+      const fileName = `${Date.now()}-${Math.random().toString(36).substring(7)}.webp`;
       const key = `images/${fileName}`;
 
       console.log(
-        `[Images] File details - Original: ${file.originalname}, Size: ${file.size} bytes, Type: ${file.mimetype}`,
+        `[Images] File details - Original: ${file.originalname}, Size: ${file.size} -> ${body.length} bytes, Type: ${file.mimetype}`,
       );
 
       // Upload to S3
       const command = new PutObjectCommand({
         Bucket: this.bucket,
         Key: key,
-        Body: file.buffer,
-        ContentType: file.mimetype,
+        Body: body,
+        ContentType: 'image/webp',
       });
 
       console.log(`[Images] Sending to S3 with key: ${key}`);
