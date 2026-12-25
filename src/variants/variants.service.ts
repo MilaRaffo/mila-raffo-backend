@@ -12,6 +12,7 @@ import { PaginationDto } from '../common/dto/pagination.dto';
 import { PaginatedResult } from '../common/interfaces/paginated-result.interface';
 import { ProductsService } from '../products/products.service';
 import { ColorsService } from '../colors/colors.service';
+import { forgetRelation } from '../common/utils/forget-relation';
 import { type UUID } from 'crypto';
 
 @Injectable()
@@ -121,8 +122,15 @@ export class VariantsService {
       price: updateVariantDto.price ?? variant.price,
       stock: updateVariantDto.stock ?? variant.stock,
       isAvailable: updateVariantDto.isAvailable ?? variant.isAvailable,
-      colorId: updateVariantDto.colorId ?? variant.colorId,
+      // null removes the color; undefined keeps it
+      colorId:
+        updateVariantDto.colorId === undefined
+          ? variant.colorId
+          : updateVariantDto.colorId,
     });
+    if (updateVariantDto.colorId !== undefined) {
+      forgetRelation(variant, 'color');
+    }
 
     await this.variantsRepository.save(variant);
     return this.findOne(id);

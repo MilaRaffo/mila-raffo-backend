@@ -18,6 +18,7 @@ import { type UUID } from 'crypto';
 import { RoleName } from '../roles/entities/role.entity';
 import { UserListItemDto } from './dto/user-list-item.dto';
 import { UserDetailDto } from './dto/user-detail.dto';
+import { forgetRelation } from '../common/utils/forget-relation';
 
 @Injectable()
 export class UsersService {
@@ -182,6 +183,9 @@ export class UsersService {
     }
 
     Object.assign(user, updateUserDto);
+    if (updateUserDto.roleId !== undefined) {
+      forgetRelation(user, 'role');
+    }
     await this.usersRepository.save(user);
     const updatedUser = await this.findOneEntity(id);
     return UserDetailDto.fromEntity(updatedUser);

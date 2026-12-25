@@ -21,6 +21,7 @@ import { PaginationDto } from '../common/dto/pagination.dto';
 import { PaginatedResult } from '../common/interfaces/paginated-result.interface';
 import { UUID } from 'crypto';
 import { prepareImage } from './prepare-image';
+import { forgetRelation } from '../common/utils/forget-relation';
 
 @Injectable()
 export class ImagesService {
@@ -39,7 +40,9 @@ export class ImagesService {
       this.configService.get<string>('s3.secretAccessKey');
     this.region = this.configService.get<string>('s3.region', 'us-east-1');
     this.bucket = this.configService.get<string>('s3.bucket') || '';
-    this.publicApiUrl = (this.configService.get<string>('PUBLIC_API_URL') || '').replace(/\/$/, '');
+    this.publicApiUrl = (
+      this.configService.get<string>('PUBLIC_API_URL') || ''
+    ).replace(/\/$/, '');
 
     // Log S3 configuration (without sensitive data)
     console.log('[Images] S3 Configuration:', {
@@ -194,17 +197,22 @@ export class ImagesService {
       throw new BadRequestException('Invalid image filename');
     }
     try {
-      const object = await this.s3Client.send(new GetObjectCommand({
-        Bucket: this.bucket,
-        Key: `images/${fileName}`,
-      }));
+      const object = await this.s3Client.send(
+        new GetObjectCommand({
+          Bucket: this.bucket,
+          Key: `images/${fileName}`,
+        }),
+      );
       if (!object.Body) throw new NotFoundException('Image file not found');
       const bytes = await object.Body.transformToByteArray();
       return new StreamableFile(Buffer.from(bytes), {
         type: object.ContentType || 'application/octet-stream',
       });
     } catch (error: unknown) {
-      if (error instanceof Error && (error.name === 'NoSuchKey' || error.name === 'NotFound')) {
+      if (
+        error instanceof Error &&
+        (error.name === 'NoSuchKey' || error.name === 'NotFound')
+      ) {
         throw new NotFoundException('Image file not found');
       }
       throw error;
@@ -214,8 +222,13 @@ export class ImagesService {
   private extractKeyFromUrl(url: string): string | null {
     try {
       const urlObj = new URL(url);
-      if (this.publicApiUrl && url.startsWith(`${this.publicApiUrl}/images/files/`)) {
-        const fileName = decodeURIComponent(urlObj.pathname.split('/').pop() || '');
+      if (
+        this.publicApiUrl &&
+        url.startsWith(`${this.publicApiUrl}/images/files/`)
+      ) {
+        const fileName = decodeURIComponent(
+          urlObj.pathname.split('/').pop() || '',
+        );
         return /^[a-zA-Z0-9._-]+$/.test(fileName) && !fileName.includes('..')
           ? `images/${fileName}`
           : null;
@@ -304,6 +317,9 @@ export class ImagesService {
   ): Promise<Record<string, unknown>> {
     const image = await this.findOneEntity(id);
     Object.assign(image, updateImageDto);
+    if (updateImageDto.variantId !== undefined) {
+      forgetRelation(image, 'variant');
+    }
     await this.imagesRepository.save(image);
     return this.findOne(id);
   }
