@@ -11,6 +11,7 @@ import { CreateCategoryDto } from './dto/create-category.dto';
 import { UpdateCategoryDto } from './dto/update-category.dto';
 import { PaginationDto } from '../common/dto/pagination.dto';
 import { PaginatedResult } from '../common/interfaces/paginated-result.interface';
+import { forgetRelation } from '../common/utils/forget-relation';
 import { type UUID } from 'crypto';
 
 @Injectable()
@@ -186,6 +187,9 @@ export class CategoriesService {
     }
 
     Object.assign(category, updateCategoryDto);
+    if (updateCategoryDto.parentId !== undefined) {
+      forgetRelation(category, 'parent');
+    }
     await this.categoriesRepository.save(category);
     return this.findOne(id);
   }
