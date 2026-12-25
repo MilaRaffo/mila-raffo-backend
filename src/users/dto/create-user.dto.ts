@@ -7,6 +7,7 @@ import {
   IsUUID,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { NormalizeEmail } from '../../common/decorators/normalize-email.decorator';
 
 export class CreateUserDto {
   @ApiProperty({ example: 'John' })
@@ -22,6 +23,7 @@ export class CreateUserDto {
   lastName: string;
 
   @ApiProperty({ example: 'john.doe@example.com' })
+  @NormalizeEmail()
   @IsEmail()
   email: string;
 

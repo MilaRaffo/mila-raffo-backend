@@ -16,7 +16,7 @@ export class PasswordResetService {
   ) {}
 
   async request(email: string) {
-    const user = await this.users.findOne({ where: { email: email.trim().toLowerCase() } });
+    const user = await this.users.findOne({ where: { email } });
     if (!user || !user.isActive) return { message: 'If the account exists, an email will be sent' };
 
     const token = randomBytes(32).toString('hex');
