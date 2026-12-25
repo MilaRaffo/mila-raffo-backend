@@ -7,15 +7,20 @@ import {
   Put,
   Delete,
   Query,
+  UseGuards,
   ParseUUIDPipe,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { SectionsService } from './sections.service';
 import { CreateSectionDto } from './dto/create-section.dto';
 import { UpdateSectionDto } from './dto/update-section.dto';
 import { CreateSectionItemDto } from './dto/create-section-item.dto';
 import { UpdateSectionItemDto } from './dto/update-section-item.dto';
 import { PaginationDto } from '../common/dto/pagination.dto';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../common/decorators/roles.decorator';
+import { RoleName } from '../roles/entities/role.entity';
 import { type UUID } from 'crypto';
 
 @ApiTags('sections')
@@ -25,7 +30,10 @@ export class SectionsController {
 
   // SECTIONS endpoints
   @Post()
-  @ApiOperation({ summary: 'Create a new section' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(RoleName.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Create a new section (Admin only)' })
   create(@Body() createSectionDto: CreateSectionDto) {
     return this.sectionsService.createSection(createSectionDto);
   }
@@ -55,7 +63,10 @@ export class SectionsController {
   }
 
   @Put(':id')
-  @ApiOperation({ summary: 'Update section' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(RoleName.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Update section (Admin only)' })
   update(
     @Param('id', ParseUUIDPipe) id: UUID,
     @Body() updateSectionDto: UpdateSectionDto,
@@ -64,20 +75,29 @@ export class SectionsController {
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: 'Delete section' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(RoleName.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Delete section (Admin only)' })
   remove(@Param('id', ParseUUIDPipe) id: UUID) {
     return this.sectionsService.removeSection(id);
   }
 
   @Post('reorder')
-  @ApiOperation({ summary: 'Reorder sections' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(RoleName.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Reorder sections (Admin only)' })
   reorderSections(@Body() sectionIds: UUID[]) {
     return this.sectionsService.reorderSections(sectionIds);
   }
 
   // SECTION ITEMS endpoints
   @Post(':id/items')
-  @ApiOperation({ summary: 'Create section item' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(RoleName.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Create section item (Admin only)' })
   createItem(@Body() createSectionItemDto: CreateSectionItemDto) {
     return this.sectionsService.createSectionItem(createSectionItemDto);
   }
@@ -98,7 +118,10 @@ export class SectionsController {
   }
 
   @Put('items/:itemId')
-  @ApiOperation({ summary: 'Update section item' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(RoleName.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Update section item (Admin only)' })
   updateItem(
     @Param('itemId', ParseUUIDPipe) itemId: UUID,
     @Body() updateSectionItemDto: UpdateSectionItemDto,
@@ -107,13 +130,19 @@ export class SectionsController {
   }
 
   @Delete('items/:itemId')
-  @ApiOperation({ summary: 'Delete section item' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(RoleName.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Delete section item (Admin only)' })
   removeItem(@Param('itemId', ParseUUIDPipe) itemId: UUID) {
     return this.sectionsService.removeSectionItem(itemId);
   }
 
   @Post('items/reorder')
-  @ApiOperation({ summary: 'Reorder section items' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(RoleName.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Reorder section items (Admin only)' })
   reorderItems(@Body() itemIds: UUID[]) {
     return this.sectionsService.reorderSectionItems(itemIds);
   }
