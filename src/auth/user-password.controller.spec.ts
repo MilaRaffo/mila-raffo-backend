@@ -18,7 +18,7 @@ import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { PasswordResetService } from './password-reset.service';
 import { UserPasswordController } from './user-password.controller';
 
-const SUPERADMIN_ID = '11111111-1111-4111-8111-111111111111';
+const SUPERADMIN_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const USER_ID = '22222222-2222-4222-8222-222222222222';
 const NEW_PASSWORD = 'NuevaClave2027';
 
@@ -160,15 +160,15 @@ describe('UserPasswordController', () => {
     },
   );
 
-  it('does not change your own password without the current one', async () => {
-    const response = await setPassword(
-      RoleName.SUPERADMIN,
-      NEW_PASSWORD,
-      SUPERADMIN_ID,
-    );
-    expect(response.status).toBe(400);
-    expect(userUpdate).toEqual({});
-  });
+  // Postgres compara los UUID sin distinguir mayúsculas.
+  it.each([SUPERADMIN_ID, SUPERADMIN_ID.toUpperCase()])(
+    'does not change your own password without the current one (%s)',
+    async (id) => {
+      const response = await setPassword(RoleName.SUPERADMIN, NEW_PASSWORD, id);
+      expect(response.status).toBe(400);
+      expect(userUpdate).toEqual({});
+    },
+  );
 
   it('emails a 24 hour link to the password page', async () => {
     const before = Date.now();
