@@ -15,6 +15,7 @@ import { PasswordReset } from './entities/password-reset.entity';
 import { User } from '../users/entities/user.entity';
 import { MailModule } from '../mail/mail.module';
 import { PasswordResetService } from './password-reset.service';
+import { UserPasswordController } from './user-password.controller';
 
 @Module({
   imports: [
@@ -37,7 +38,7 @@ import { PasswordResetService } from './password-reset.service';
       },
     }),
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, UserPasswordController],
   providers: [
     AuthService,
     JwtStrategy,

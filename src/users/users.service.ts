@@ -6,7 +6,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { User } from './entities/user.entity';
 import { CreateUserDto } from './dto/create-user.dto';
@@ -18,7 +18,7 @@ import { type UUID } from 'crypto';
 import { RoleName } from '../roles/entities/role.entity';
 import { UserListItemDto } from './dto/user-list-item.dto';
 import { UserDetailDto } from './dto/user-detail.dto';
-import { forgetRelation } from '../common/utils/forget-relation';
+import { PasswordReset } from '../auth/entities/password-reset.entity';
 
 @Injectable()
 export class UsersService {
@@ -143,8 +143,7 @@ export class UsersService {
       }
     }
 
-    Object.assign(user, updateProfileDto);
-    await this.usersRepository.save(user);
+    await this.saveChanges(user, updateProfileDto);
 
     const updatedUser = await this.findOneEntity(id);
     return UserDetailDto.fromEntity(updatedUser);
@@ -182,13 +181,36 @@ export class UsersService {
       }
     }
 
-    Object.assign(user, updateUserDto);
-    if (updateUserDto.roleId !== undefined) {
-      forgetRelation(user, 'role');
-    }
-    await this.usersRepository.save(user);
+    await this.saveChanges(user, updateUserDto);
     const updatedUser = await this.findOneEntity(id);
     return UserDetailDto.fromEntity(updatedUser);
+  }
+
+  /**
+   * Escribe solo los campos recibidos: guardar la entidad entera podría restaurar un
+   * tokenVersion antiguo y reabrir sesiones cerradas.
+   */
+  private async saveChanges(
+    user: User,
+    dto: UpdateUserDto | UpdateProfileDto,
+  ): Promise<void> {
+    const changes = Object.fromEntries(
+      Object.entries(dto).filter(([, value]) => value !== undefined),
+    );
+    if (Object.keys(changes).length === 0) return;
+
+    await this.usersRepository.manager.transaction(async (manager) => {
+      await manager.getRepository(User).update({ id: user.id }, changes);
+      // Los enlaces ya enviados al correo anterior no deben dar acceso a la cuenta.
+      if (dto.email && dto.email !== user.email) {
+        await manager
+          .getRepository(PasswordReset)
+          .update(
+            { userId: user.id, usedAt: IsNull() },
+            { usedAt: new Date() },
+          );
+      }
+    });
   }
 
   async updatePassword(id: UUID, newPassword: string): Promise<void> {

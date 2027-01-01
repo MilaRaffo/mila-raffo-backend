@@ -1,10 +1,10 @@
 import { CategoriesService } from '../../categories/categories.service';
 import { ImagesService } from '../../images/images.service';
-import { UsersService } from '../../users/users.service';
 import { VariantsService } from '../../variants/variants.service';
 
 // A loaded relation wins over its foreign key when TypeORM saves, so each
-// service must drop it when the foreign key changes.
+// service must drop it when the foreign key changes. UsersService writes only the
+// received columns, so its case lives in users.service.spec.ts.
 type Service = {
   update(id: string, dto: object): Promise<unknown>;
 };
@@ -27,12 +27,6 @@ const cases = [
     repo: 'variantsRepository',
     key: 'colorId',
     relation: 'color',
-  },
-  {
-    Service: UsersService,
-    repo: 'usersRepository',
-    key: 'roleId',
-    relation: 'role',
   },
 ];
 
