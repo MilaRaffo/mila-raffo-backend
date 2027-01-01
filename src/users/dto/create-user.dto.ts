@@ -27,11 +27,16 @@ export class CreateUserDto {
   @IsEmail()
   email: string;
 
-  @ApiProperty({ example: 'Password123!', minLength: 8 })
+  @ApiPropertyOptional({
+    example: 'Password123!',
+    minLength: 8,
+    description: 'If omitted, only the emailed link gives access',
+  })
+  @IsOptional()
   @IsString()
   @MinLength(8)
   @MaxLength(50)
-  password: string;
+  password?: string;
 
   @ApiPropertyOptional({ example: '+1234567890' })
   @IsOptional()

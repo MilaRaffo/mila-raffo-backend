@@ -14,21 +14,38 @@ import { UpdateUserDto } from './dto/update-user.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { PaginationDto } from '../common/dto/pagination.dto';
 import { PaginatedResult } from '../common/interfaces/paginated-result.interface';
-import { type UUID } from 'crypto';
+import { randomBytes, type UUID } from 'crypto';
 import { RoleName } from '../roles/entities/role.entity';
 import { UserListItemDto } from './dto/user-list-item.dto';
 import { UserDetailDto } from './dto/user-detail.dto';
 import { PasswordReset } from '../auth/entities/password-reset.entity';
+import { PasswordResetService } from '../auth/password-reset.service';
 
 @Injectable()
 export class UsersService {
   constructor(
     @InjectRepository(User)
     private readonly usersRepository: Repository<User>,
+    private readonly passwordResets: PasswordResetService,
   ) {}
 
-  async create(createUserDto: CreateUserDto): Promise<UserDetailDto> {
-    const existingUser = await this.usersRepository.findOne({
+  /** Alta hecha por un superadministrador: el usuario y su correo se guardan juntos o no se guardan. */
+  async createAndNotify(createUserDto: CreateUserDto): Promise<UserDetailDto> {
+    return this.usersRepository.manager.transaction(async (manager) => {
+      const user = await this.create(
+        createUserDto,
+        manager.getRepository(User),
+      );
+      await this.passwordResets.sendWelcomeEmail(user, manager);
+      return user;
+    });
+  }
+
+  async create(
+    createUserDto: CreateUserDto,
+    repository = this.usersRepository,
+  ): Promise<UserDetailDto> {
+    const existingUser = await repository.findOne({
       where: { email: createUserDto.email },
     });
 
@@ -36,16 +53,20 @@ export class UsersService {
       throw new ConflictException('Email already exists');
     }
 
-    const hashedPassword = await bcrypt.hash(createUserDto.password, 10);
+    // Sin contraseña nadie puede entrar hasta que el usuario abra su enlace.
+    const hashedPassword = await bcrypt.hash(
+      createUserDto.password ?? randomBytes(32).toString('hex'),
+      10,
+    );
 
-    const user = this.usersRepository.create({
+    const user = repository.create({
       ...createUserDto,
       password: hashedPassword,
     });
 
-    const savedUser = await this.usersRepository.save(user);
+    const savedUser = await repository.save(user);
 
-    const createdUser = await this.findOneEntity(savedUser.id);
+    const createdUser = await this.findOneEntity(savedUser.id, repository);
 
     if (!createdUser) {
       throw new BadRequestException('User created but could not be loaded');
@@ -92,8 +113,11 @@ export class UsersService {
     return user;
   }
 
-  private async findOneEntity(id: UUID): Promise<User> {
-    const user = await this.usersRepository.findOne({
+  private async findOneEntity(
+    id: UUID,
+    repository = this.usersRepository,
+  ): Promise<User> {
+    const user = await repository.findOne({
       where: { id },
       relations: ['addresses'],
     });
