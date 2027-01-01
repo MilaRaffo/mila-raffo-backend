@@ -16,7 +16,7 @@ Que un superadministrador pueda dar acceso a un usuario: escribir o generar una 
 ## Criterios de aceptación
 - CA1: el superadministrador escribe una contraseña de 8 a 50 caracteres y el usuario entra con ella; la anterior deja de servir.
 - CA2: puede generar una contraseña aleatoria de 16 caracteres, verla y copiarla antes de guardar.
-- CA3: al cambiarla se cierran las sesiones del usuario y se anulan sus enlaces pendientes.
+- CA3: al cambiarla se cierran las sesiones del usuario y se anulan sus enlaces pendientes. Reenviar el correo o cambiar la dirección también anula los enlaces anteriores.
 - CA4: puede enviar un correo con un enlace de un solo uso, válido 24 horas, que lleva a establecer la contraseña.
 - CA5: un administrador o un cliente recibe 403 y el panel no muestra las acciones.
 - CA6: nadie cambia su propia contraseña por esta vía (400), porque no se pide la actual; sí puede enviarse el correo.
@@ -32,6 +32,8 @@ Que un superadministrador pueda dar acceso a un usuario: escribir o generar una 
 
 ## Riesgos y preguntas abiertas
 - El correo depende de `RESEND_API_KEY`, `RESEND_FROM_EMAIL` y `SITE_URL` en el servidor.
+- La tienda envía la URL completa, con el token, a Google Analytics si está configurado. Ya ocurría con enlaces de 30 minutos; conviene corregirlo antes de publicar los de 24 horas.
+- Una sesión de superadministrador robada aún puede crear otro superadministrador o cambiar su propio correo (comportamiento previo).
 - El backend debe desplegarse antes que el panel.
 
 ## Plan

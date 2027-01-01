@@ -9,6 +9,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
 import request from 'supertest';
 import type { App } from 'supertest/types';
+import { IsNull } from 'typeorm';
 import { LoggerService } from '../common/services/logger.service';
 import { MailQueueService } from '../mail/mail-queue.service';
 import { RoleName } from '../roles/entities/role.entity';
@@ -30,6 +31,7 @@ interface RequestWithUser {
 describe('UserPasswordController', () => {
   let app: INestApplication<App>;
   let target: Partial<User> | null;
+  let transactional: unknown;
   let userUpdate: { password?: string; tokenVersion?: () => string };
   const enqueue = jest.fn();
   const security = jest.fn();
@@ -55,9 +57,13 @@ describe('UserPasswordController', () => {
       },
     };
     const resets = { save: saveReset, update: resetUpdate };
-    const manager = {
+    // Solo la transacción puede escribir: los repositorios inyectados no tienen esos métodos.
+    transactional = {
       getRepository: (entity: unknown) => (entity === User ? users : resets),
-      transaction: (run: (m: unknown) => Promise<unknown>) => run(manager),
+    };
+    const manager = {
+      transaction: (run: (m: unknown) => Promise<unknown>) =>
+        run(transactional),
     };
 
     const moduleRef = await Test.createTestingModule({
@@ -66,9 +72,12 @@ describe('UserPasswordController', () => {
         PasswordResetService,
         {
           provide: getRepositoryToken(PasswordReset),
-          useValue: { ...resets, manager },
+          useValue: { manager },
         },
-        { provide: getRepositoryToken(User), useValue: users },
+        {
+          provide: getRepositoryToken(User),
+          useValue: { findOne: users.findOne },
+        },
         { provide: MailQueueService, useValue: { enqueue } },
         { provide: LoggerService, useValue: { security } },
       ],
@@ -118,7 +127,7 @@ describe('UserPasswordController', () => {
     expect(await bcrypt.compare(NEW_PASSWORD, userUpdate.password!)).toBe(true);
     expect(userUpdate.tokenVersion?.()).toBe('token_version + 1');
     expect(resetUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({ userId: USER_ID }),
+      { userId: USER_ID, usedAt: IsNull() },
       { usedAt: expect.any(Date) as Date },
     );
   });
@@ -175,6 +184,11 @@ describe('UserPasswordController', () => {
     const response = await sendEmail(RoleName.SUPERADMIN);
 
     expect(response.status).toBe(202);
+    // El enlace nuevo reemplaza a los anteriores.
+    expect(resetUpdate).toHaveBeenCalledWith(
+      { userId: USER_ID, usedAt: IsNull() },
+      { usedAt: expect.any(Date) as Date },
+    );
     const [saved] = saveReset.mock.calls[0] as [PasswordReset];
     const hours = (saved.expiresAt.getTime() - before) / 3_600_000;
     expect(hours).toBeCloseTo(24, 1);
@@ -183,6 +197,7 @@ describe('UserPasswordController', () => {
     expect(key).toBe('password-reset:reset-id');
     expect(recipient).toBe('ana@example.com');
     expect(body).toMatch(/\/restablecer-contrasena\?token=[0-9a-f]{64}/);
+    expect((enqueue.mock.calls[0] as unknown[])[4]).toBe(transactional);
     expect(JSON.stringify(response.body)).not.toContain('token');
   });
 

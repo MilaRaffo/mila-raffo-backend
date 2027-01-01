@@ -48,6 +48,8 @@ export class MailQueueService {
         await this.emails.update(email.id, {
           status: attempts >= 10 ? 'failed' : 'pending',
           attempts,
+          // Un enlace de contraseña que ya no se enviará no debe quedar legible.
+          ...(attempts >= 10 && email.key.startsWith('password-reset:') ? { body: '' } : {}),
           lastError: error instanceof Error ? error.message : 'Unknown email error',
           nextAttemptAt: new Date(Date.now() + Math.min(3600000, 30000 * 2 ** attempts)),
         });

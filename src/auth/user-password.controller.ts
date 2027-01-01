@@ -49,7 +49,7 @@ export class UserPasswordController {
     @Body() dto: SetUserPasswordDto,
     @GetUser() actor: User,
   ) {
-    // Aquí no se pide la contraseña actual: una sesión robada no debe poder cambiarla.
+    // La contraseña propia se cambia con el correo o indicando la actual; aquí no se pide.
     if (id.toLowerCase() === actor.id) {
       throw new BadRequestException(
         'You cannot set your own password here. Use the reset email instead',

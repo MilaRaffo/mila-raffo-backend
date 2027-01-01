@@ -24,4 +24,23 @@ describe('MailQueueService', () => {
       status: 'pending', attempts: 1, lastError: 'Resend unavailable',
     }));
   });
+
+  it.each([
+    [8, { status: 'pending' }],
+    [9, { status: 'failed', body: '' }],
+  ])('clears a password link only when it gives up (attempt %i)', async (attempts, expected) => {
+    const email = {
+      id: '641bb58b-fd0a-4bc6-8045-537439f25094', key: 'password-reset:test', recipient: 'ana@example.com',
+      subject: 'Contraseña', body: 'https://example.com/?token=secreto', attempts,
+    } as unknown as OutboundEmail;
+    const update = jest.fn().mockResolvedValue({ affected: 1 });
+    const repository = { find: jest.fn().mockResolvedValue([email]), update } as unknown as Repository<OutboundEmail>;
+    const mail = { send: jest.fn().mockRejectedValue(new Error('down')) } as unknown as MailService;
+
+    await new MailQueueService(repository, mail).processPending();
+
+    const [, values] = update.mock.calls.at(-1) as [string, Record<string, unknown>];
+    expect(values).toMatchObject(expected);
+    expect('body' in values).toBe('body' in expected);
+  });
 });

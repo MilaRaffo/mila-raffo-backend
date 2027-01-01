@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes, type UUID } from 'crypto';
-import { IsNull, Repository } from 'typeorm';
+import { EntityManager, IsNull, Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { User } from '../users/entities/user.entity';
 import { MailQueueService } from '../mail/mail-queue.service';
@@ -30,7 +30,7 @@ export class PasswordResetService {
     if (!user.isActive) throw new BadRequestException('User account is inactive');
 
     await this.sendLink(user, 24 * 60 * 60 * 1000, 'Establece tu contraseña de Mila Raffo', (link) =>
-      `Hola ${user.name}, el equipo de Mila Raffo te envía este enlace para que establezcas tu contraseña (válido por 24 horas): ${link}\nSi no lo esperabas, ignora este correo: tu contraseña actual no cambia.`);
+      `Hola ${user.name}, el equipo de Mila Raffo te envía este enlace para que establezcas tu contraseña (válido por 24 horas): ${link}\nSi no lo esperabas, ignora este correo: tu contraseña actual no cambia.`, true);
     return { message: 'Password email queued' };
   }
 
@@ -39,15 +39,27 @@ export class PasswordResetService {
     await this.findUser(userId);
     const password = await bcrypt.hash(newPassword, 10);
     await this.resets.manager.transaction(async (manager) => {
-      // Mismo orden de bloqueo que complete(): primero los enlaces, después el usuario.
-      await manager.getRepository(PasswordReset).update(
-        { userId, usedAt: IsNull() }, { usedAt: new Date() },
-      );
+      await this.lockUser(manager, userId);
+      await this.voidPending(manager, userId);
       await manager.getRepository(User).update(
         { id: userId }, { password, tokenVersion: () => 'token_version + 1' },
       );
     });
     return { message: 'Password updated' };
+  }
+
+  /** Todo cambio de contraseña o enlace bloquea primero al usuario: evita interbloqueos y enlaces sin anular. */
+  private async lockUser(manager: EntityManager, id: UUID) {
+    await manager.getRepository(User).findOne({
+      where: { id }, select: { id: true }, loadEagerRelations: false,
+      lock: { mode: 'pessimistic_write' },
+    });
+  }
+
+  private async voidPending(manager: EntityManager, userId: string) {
+    await manager.getRepository(PasswordReset).update(
+      { userId, usedAt: IsNull() }, { usedAt: new Date() },
+    );
   }
 
   private async findUser(id: UUID) {
@@ -56,11 +68,14 @@ export class PasswordResetService {
     return user;
   }
 
-  private async sendLink(user: User, ttlMs: number, subject: string, body: (link: string) => string) {
+  private async sendLink(user: User, ttlMs: number, subject: string, body: (link: string) => string, replacePending = false) {
     const token = randomBytes(32).toString('hex');
     const tokenHash = createHash('sha256').update(token).digest('hex');
     const siteUrl = process.env.SITE_URL || 'http://localhost:3001';
     await this.resets.manager.transaction(async (manager) => {
+      await this.lockUser(manager, user.id);
+      // No en request(): es público y cualquiera podría anular enlaces ajenos.
+      if (replacePending) await this.voidPending(manager, user.id);
       const reset = await manager.getRepository(PasswordReset).save({
         userId: user.id, tokenHash,
         expiresAt: new Date(Date.now() + ttlMs),
@@ -76,6 +91,8 @@ export class PasswordResetService {
   async complete(token: string, newPassword: string) {
     const tokenHash = createHash('sha256').update(token).digest('hex');
     await this.resets.manager.transaction(async (manager) => {
+      const owner = await manager.getRepository(PasswordReset).findOne({ where: { tokenHash } });
+      if (owner) await this.lockUser(manager, owner.userId as UUID);
       const reset = await manager.getRepository(PasswordReset).createQueryBuilder('reset')
         .setLock('pessimistic_write')
         .where('reset.token_hash = :tokenHash', { tokenHash })
