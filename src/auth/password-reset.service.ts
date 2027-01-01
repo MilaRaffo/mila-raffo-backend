@@ -1,7 +1,7 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { createHash, randomBytes } from 'crypto';
-import { Repository } from 'typeorm';
+import { createHash, randomBytes, type UUID } from 'crypto';
+import { IsNull, Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { User } from '../users/entities/user.entity';
 import { MailQueueService } from '../mail/mail-queue.service';
@@ -19,21 +19,58 @@ export class PasswordResetService {
     const user = await this.users.findOne({ where: { email } });
     if (!user || !user.isActive) return { message: 'If the account exists, an email will be sent' };
 
+    await this.sendLink(user, 30 * 60 * 1000, 'Restablece tu contraseña de Mila Raffo', (link) =>
+      `Hola ${user.name}, abre este enlace para establecer una nueva contraseña (válido por 30 minutos): ${link}\nSi no lo solicitaste, ignora este correo.`);
+    return { message: 'If the account exists, an email will be sent' };
+  }
+
+  /** Enlace enviado por un superadministrador; dura más porque el usuario no lo está esperando. */
+  async sendSetPasswordEmail(userId: UUID) {
+    const user = await this.findUser(userId);
+    if (!user.isActive) throw new BadRequestException('User account is inactive');
+
+    await this.sendLink(user, 24 * 60 * 60 * 1000, 'Establece tu contraseña de Mila Raffo', (link) =>
+      `Hola ${user.name}, el equipo de Mila Raffo te envía este enlace para que establezcas tu contraseña (válido por 24 horas): ${link}\nSi no lo esperabas, ignora este correo: tu contraseña actual no cambia.`);
+    return { message: 'Password email queued' };
+  }
+
+  /** Fija la contraseña, cierra las sesiones del usuario y anula sus enlaces pendientes. */
+  async setPassword(userId: UUID, newPassword: string) {
+    await this.findUser(userId);
+    const password = await bcrypt.hash(newPassword, 10);
+    await this.resets.manager.transaction(async (manager) => {
+      // Mismo orden de bloqueo que complete(): primero los enlaces, después el usuario.
+      await manager.getRepository(PasswordReset).update(
+        { userId, usedAt: IsNull() }, { usedAt: new Date() },
+      );
+      await manager.getRepository(User).update(
+        { id: userId }, { password, tokenVersion: () => 'token_version + 1' },
+      );
+    });
+    return { message: 'Password updated' };
+  }
+
+  private async findUser(id: UUID) {
+    const user = await this.users.findOne({ where: { id } });
+    if (!user) throw new NotFoundException(`User with ID ${id} not found`);
+    return user;
+  }
+
+  private async sendLink(user: User, ttlMs: number, subject: string, body: (link: string) => string) {
     const token = randomBytes(32).toString('hex');
     const tokenHash = createHash('sha256').update(token).digest('hex');
     const siteUrl = process.env.SITE_URL || 'http://localhost:3001';
     await this.resets.manager.transaction(async (manager) => {
       const reset = await manager.getRepository(PasswordReset).save({
         userId: user.id, tokenHash,
-        expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+        expiresAt: new Date(Date.now() + ttlMs),
       });
       await this.mail.enqueue(
-        `password-reset:${reset.id}`, user.email, 'Restablece tu contraseña de Mila Raffo',
-        `Hola ${user.name}, abre este enlace para establecer una nueva contraseña (válido por 30 minutos): ${siteUrl}/restablecer-contrasena?token=${token}\nSi no lo solicitaste, ignora este correo.`,
+        `password-reset:${reset.id}`, user.email, subject,
+        body(`${siteUrl}/restablecer-contrasena?token=${token}`),
         manager,
       );
     });
-    return { message: 'If the account exists, an email will be sent' };
   }
 
   async complete(token: string, newPassword: string) {
