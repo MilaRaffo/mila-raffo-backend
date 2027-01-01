@@ -22,6 +22,7 @@ Que un superadministrador pueda dar acceso a un usuario: escribir o generar una 
 - CA6: nadie cambia su propia contraseña por esta vía (400), porque no se pide la actual; sí puede enviarse el correo.
 - CA7: no se envía correo a una cuenta inactiva (400); un usuario inexistente da 404.
 - CA8: la contraseña no aparece en respuestas ni en registros; sí queda registro de quién hizo el cambio y a quién.
+- CA9: al crear un usuario desde el panel se le envía solo un correo con un enlace de 24 horas para establecer su contraseña. Escribir una contraseña inicial es opcional. El registro en la tienda no envía este correo.
 
 ## Diseño técnico
 - `PATCH /users/:id/password` con `{ newPassword }` → `{ message }`.

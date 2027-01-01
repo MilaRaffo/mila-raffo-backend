@@ -7,6 +7,10 @@ import { User } from '../users/entities/user.entity';
 import { MailQueueService } from '../mail/mail-queue.service';
 import { PasswordReset } from './entities/password-reset.entity';
 
+type LinkRecipient = Pick<User, 'id' | 'name' | 'email'>;
+
+const siteUrl = () => process.env.SITE_URL || 'http://localhost:3001';
+
 @Injectable()
 export class PasswordResetService {
   constructor(
@@ -32,6 +36,12 @@ export class PasswordResetService {
     await this.sendLink(user, 24 * 60 * 60 * 1000, 'Establece tu contraseña de Mila Raffo', (link) =>
       `Hola ${user.name}, el equipo de Mila Raffo te envía este enlace para que establezcas tu contraseña (válido por 24 horas): ${link}\nSi no lo esperabas, ignora este correo: tu contraseña actual no cambia.`, true);
     return { message: 'Password email queued' };
+  }
+
+  /** Aviso de cuenta nueva, dentro de la transacción que crea al usuario. */
+  async sendWelcomeEmail(user: LinkRecipient, manager: EntityManager) {
+    await this.sendLink(user, 24 * 60 * 60 * 1000, 'Tu cuenta de Mila Raffo', (link) =>
+      `Hola ${user.name}, el equipo de Mila Raffo creó una cuenta para ti. Abre este enlace para establecer tu contraseña (válido por 24 horas): ${link}\nSi el enlace vence, pide otro en ${siteUrl()}/recuperar-contrasena\nSi no lo esperabas, ignora este correo.`, false, manager);
   }
 
   /** Fija la contraseña, cierra las sesiones del usuario y anula sus enlaces pendientes. */
@@ -68,11 +78,10 @@ export class PasswordResetService {
     return user;
   }
 
-  private async sendLink(user: User, ttlMs: number, subject: string, body: (link: string) => string, replacePending = false) {
+  private async sendLink(user: LinkRecipient, ttlMs: number, subject: string, body: (link: string) => string, replacePending = false, current?: EntityManager) {
     const token = randomBytes(32).toString('hex');
     const tokenHash = createHash('sha256').update(token).digest('hex');
-    const siteUrl = process.env.SITE_URL || 'http://localhost:3001';
-    await this.resets.manager.transaction(async (manager) => {
+    const save = async (manager: EntityManager) => {
       await this.lockUser(manager, user.id);
       // No en request(): es público y cualquiera podría anular enlaces ajenos.
       if (replacePending) await this.voidPending(manager, user.id);
@@ -82,10 +91,11 @@ export class PasswordResetService {
       });
       await this.mail.enqueue(
         `password-reset:${reset.id}`, user.email, subject,
-        body(`${siteUrl}/restablecer-contrasena?token=${token}`),
+        body(`${siteUrl()}/restablecer-contrasena?token=${token}`),
         manager,
       );
-    });
+    };
+    await (current ? save(current) : this.resets.manager.transaction(save));
   }
 
   async complete(token: string, newPassword: string) {

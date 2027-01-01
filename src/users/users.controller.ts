@@ -37,11 +37,14 @@ export class UsersController {
 
   @Post()
   @Roles(RoleName.SUPERADMIN)
-  @ApiOperation({ summary: 'Create a new user (Superadmin only)' })
+  @ApiOperation({
+    summary:
+      'Create a new user and email them a link to set their password (Superadmin only)',
+  })
   @ApiResponse({ status: 201, description: 'User created successfully' })
   @ApiResponse({ status: 409, description: 'Email already exists' })
   create(@Body() createUserDto: CreateUserDto) {
-    return this.usersService.create(createUserDto);
+    return this.usersService.createAndNotify(createUserDto);
   }
 
   @Get()
