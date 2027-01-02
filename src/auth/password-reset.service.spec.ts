@@ -49,7 +49,8 @@ describe('PasswordResetService public flow', () => {
     const [saved] = save.mock.calls[0] as [PasswordReset];
     const minutes = (saved.expiresAt.getTime() - before) / 60_000;
     expect(minutes).toBeCloseTo(30, 0);
-    const [, recipient, , body] = enqueue.mock.calls[0] as string[];
+    const [, recipient, , content] = enqueue.mock.calls[0] as unknown[];
+    const body = JSON.stringify(content);
     expect(recipient).toBe(ana.email);
     expect(body).toContain('30 minutos');
     expect(body).toMatch(/\/restablecer-contrasena\?token=[0-9a-f]{64}/);

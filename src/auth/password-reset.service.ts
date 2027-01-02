@@ -4,12 +4,19 @@ import { createHash, randomBytes, type UUID } from 'crypto';
 import { EntityManager, IsNull, Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { User } from '../users/entities/user.entity';
+import { type EmailBlock, type EmailContent, siteUrl } from '../mail/email-content';
 import { MailQueueService } from '../mail/mail-queue.service';
 import { PasswordReset } from './entities/password-reset.entity';
 
 type LinkRecipient = Pick<User, 'id' | 'name' | 'email'>;
 
-const siteUrl = () => process.env.SITE_URL || 'http://localhost:3001';
+const linkBlocks = (label: string, url: string, expiry: EmailBlock, ignore: string): EmailBlock[] => [
+  { type: 'button', label, url },
+  expiry,
+  { type: 'divider' },
+  { type: 'note', text: '¿El botón no funciona? Copia este enlace en tu navegador:', link: { label: url, url } },
+  { type: 'note', text: ignore },
+];
 
 @Injectable()
 export class PasswordResetService {
@@ -23,8 +30,15 @@ export class PasswordResetService {
     const user = await this.users.findOne({ where: { email } });
     if (!user || !user.isActive) return { message: 'If the account exists, an email will be sent' };
 
-    await this.sendLink(user, 30 * 60 * 1000, 'Restablece tu contraseña de Mila Raffo', (link) =>
-      `Hola ${user.name}, abre este enlace para establecer una nueva contraseña (válido por 30 minutos): ${link}\nSi no lo solicitaste, ignora este correo.`);
+    await this.sendLink(user, 30 * 60 * 1000, 'Restablece tu contraseña de MilaRaffo', (link) => ({
+      title: 'Restablece tu contraseña',
+      preview: 'El enlace vale por 30 minutos.',
+      blocks: [
+        { type: 'text', text: `Hola, ${user.name}. Recibimos una solicitud para cambiar la contraseña de tu cuenta.` },
+        ...linkBlocks('Cambiar contraseña', link, { type: 'note', text: 'El enlace vale por 30 minutos.' },
+          'Si no lo solicitaste, ignora este correo: tu contraseña no cambiará.'),
+      ],
+    }));
     return { message: 'If the account exists, an email will be sent' };
   }
 
@@ -33,15 +47,32 @@ export class PasswordResetService {
     const user = await this.findUser(userId);
     if (!user.isActive) throw new BadRequestException('User account is inactive');
 
-    await this.sendLink(user, 24 * 60 * 60 * 1000, 'Establece tu contraseña de Mila Raffo', (link) =>
-      `Hola ${user.name}, el equipo de Mila Raffo te envía este enlace para que establezcas tu contraseña (válido por 24 horas): ${link}\nSi no lo esperabas, ignora este correo: tu contraseña actual no cambia.`, true);
+    await this.sendLink(user, 24 * 60 * 60 * 1000, 'Establece tu contraseña de MilaRaffo', (link) => ({
+      title: 'Establece tu contraseña',
+      preview: 'El enlace vale por 24 horas.',
+      blocks: [
+        { type: 'text', text: `Hola, ${user.name}. Te enviamos este enlace para que establezcas la contraseña de tu cuenta.` },
+        ...linkBlocks('Establecer contraseña', link, { type: 'note', text: 'El enlace vale por 24 horas.' },
+          'Si no lo esperabas, ignora este correo: tu contraseña actual no cambiará.'),
+      ],
+    }), true);
     return { message: 'Password email queued' };
   }
 
   /** Aviso de cuenta nueva, dentro de la transacción que crea al usuario. */
   async sendWelcomeEmail(user: LinkRecipient, manager: EntityManager) {
-    await this.sendLink(user, 24 * 60 * 60 * 1000, 'Tu cuenta de Mila Raffo', (link) =>
-      `Hola ${user.name}, el equipo de Mila Raffo creó una cuenta para ti. Abre este enlace para establecer tu contraseña (válido por 24 horas): ${link}\nSi el enlace vence, pide otro en ${siteUrl()}/recuperar-contrasena\nSi no lo esperabas, ignora este correo.`, false, manager);
+    await this.sendLink(user, 24 * 60 * 60 * 1000, 'Tu cuenta de MilaRaffo está lista', (link) => ({
+      title: `${user.name}, tu cuenta está lista`,
+      preview: 'Establece tu contraseña para entrar.',
+      photo: true,
+      blocks: [
+        { type: 'text', text: 'Creamos una cuenta para ti en MilaRaffo. Solo falta que establezcas tu contraseña.' },
+        ...linkBlocks('Establecer contraseña', link, {
+          type: 'note', text: 'El enlace vale por 24 horas. Si vence,',
+          link: { label: 'pide otro aquí', url: `${siteUrl()}/recuperar-contrasena` },
+        }, 'Si no esperabas este correo, puedes ignorarlo.'),
+      ],
+    }), false, manager);
   }
 
   /** Fija la contraseña, cierra las sesiones del usuario y anula sus enlaces pendientes. */
@@ -78,7 +109,7 @@ export class PasswordResetService {
     return user;
   }
 
-  private async sendLink(user: LinkRecipient, ttlMs: number, subject: string, body: (link: string) => string, replacePending = false, current?: EntityManager) {
+  private async sendLink(user: LinkRecipient, ttlMs: number, subject: string, content: (link: string) => EmailContent, replacePending = false, current?: EntityManager) {
     const token = randomBytes(32).toString('hex');
     const tokenHash = createHash('sha256').update(token).digest('hex');
     const save = async (manager: EntityManager) => {
@@ -91,7 +122,7 @@ export class PasswordResetService {
       });
       await this.mail.enqueue(
         `password-reset:${reset.id}`, user.email, subject,
-        body(`${siteUrl()}/restablecer-contrasena?token=${token}`),
+        content(`${siteUrl()}/restablecer-contrasena?token=${token}`),
         manager,
       );
     };

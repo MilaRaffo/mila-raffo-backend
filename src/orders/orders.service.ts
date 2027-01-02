@@ -17,6 +17,12 @@ import { CouponsService } from '../coupons/coupons.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { ShipmentsService } from '../shipments/shipments.service';
 import { LoggerService } from '../common/services/logger.service';
+import {
+  contactNote,
+  type EmailBlock,
+  ordersButton,
+  soles,
+} from '../mail/email-content';
 import { MailQueueService } from '../mail/mail-queue.service';
 import { PaginationDto } from '../common/dto/pagination.dto';
 import { type UUID } from 'crypto';
@@ -187,8 +193,19 @@ export class OrdersService {
       if (customer?.user?.email) {
         await this.mail.enqueue(
           `order:${saved.id}:requested`, customer.user.email,
-          `Solicitud ${orderNumber} registrada`,
-          `Hola ${customer.user.name}, recibimos tu solicitud ${orderNumber}. Aún no está confirmada. Coordinaremos disponibilidad, envío y pago por WhatsApp.`,
+          `Recibimos tu solicitud ${orderNumber}`,
+          {
+            title: 'Recibimos tu solicitud',
+            preview: 'Te escribiremos por WhatsApp para coordinar.',
+            blocks: [
+              { type: 'text', text: `Gracias, ${customer.user.name}. Te escribiremos por WhatsApp para coordinar la disponibilidad, el envío y el pago.` },
+              { type: 'text', strong: 'Tu pedido aún no está confirmado.', text: 'Te avisaremos por correo cuando confirmemos el pago.' },
+              { type: 'divider' },
+              { type: 'text', strong: `Solicitud ${orderNumber}`, text: '' },
+              this.orderRows(saved, orderItems),
+              ordersButton(),
+            ],
+          },
           manager,
         );
       }
@@ -390,8 +407,19 @@ export class OrdersService {
       if (updateOrderDto.status === OrderStatus.SHIPPED && prevStatus !== OrderStatus.SHIPPED && order.user?.email) {
         await this.mail.enqueue(
           `order:${order.id}:shipped`, order.user.email,
-          `Pedido ${order.orderNumber} enviado`,
-          `Hola ${order.user.name}, tu pedido ${order.orderNumber} fue enviado.${order.trackingNumber ? ` Número de seguimiento: ${order.trackingNumber}.` : ''} Puedes consultar el estado en tu cuenta de Mila Raffo.`,
+          `Tu pedido ${order.orderNumber} va en camino`,
+          {
+            title: 'Tu pedido va en camino',
+            preview: order.trackingNumber ? `Número de seguimiento: ${order.trackingNumber}` : 'Ya lo enviamos.',
+            blocks: [
+              { type: 'text', text: `Hola, ${order.user.name}. Ya enviamos tu pedido ${order.orderNumber}.` },
+              ...(order.trackingNumber
+                ? [{ type: 'highlight' as const, label: 'Número de seguimiento', value: order.trackingNumber }]
+                : []),
+              ordersButton(),
+              contactNote('¿Alguna duda con tu entrega? Escríbenos a'),
+            ],
+          },
           manager,
         );
       }
@@ -455,6 +483,24 @@ export class OrdersService {
     return this.findOne(id, userId);
   }
 
+  private orderRows(order: Order, items: Partial<OrderItem>[]): EmailBlock {
+    const discount = Number(order.discountAmount);
+    return {
+      type: 'rows',
+      rows: [
+        ...items.map(({ productName = '', sku, quantity = 0, total = 0 }) => ({
+          label: productName,
+          detail: `${sku} · ${quantity} ${quantity === 1 ? 'unidad' : 'unidades'}`,
+          value: soles(total),
+        })),
+        ...(discount > 0
+          ? [{ label: 'Descuento', value: `- ${soles(discount)}` }]
+          : []),
+        { label: 'Total sin envío', value: soles(order.total), strong: true },
+      ],
+    };
+  }
+
   /** Avisa al negocio de una solicitud nueva. */
   private async notifyBusiness(
     manager: EntityManager,
@@ -479,23 +525,34 @@ export class OrdersService {
       `order:${order.id}:business`,
       inbox,
       `Nuevo pedido ${order.orderNumber}`,
-      [
-        `Nuevo pedido ${order.orderNumber}`,
-        `Cliente: ${order.shippingFirstName} ${order.shippingLastName}`,
-        `WhatsApp: ${order.shippingPhone || 'No indicado'}`,
-        `Correo: ${customerEmail || 'No indicado'}`,
-        `Dirección: ${address.join(', ')}`,
-        '',
-        ...items.map(
-          (item) =>
-            `- ${item.productName} (${item.sku}) x${item.quantity}: S/ ${Number(item.total).toFixed(2)}`,
-        ),
-        '',
-        `Total sin envío: S/ ${Number(order.total).toFixed(2)}`,
-        `Notas: ${order.notes || 'Ninguna'}`,
-        '',
-        'Coordina disponibilidad, envío y pago con el cliente. Registra el costo de envío en el panel antes de confirmar el pago.',
-      ].join('\n'),
+      {
+        title: `Nuevo pedido ${order.orderNumber}`,
+        preview: `${order.shippingFirstName} ${order.shippingLastName} · ${soles(order.total)}`,
+        blocks: [
+          {
+            type: 'text',
+            text: 'Coordina disponibilidad, envío y pago con el cliente. Registra el costo de envío en el panel antes de confirmar el pago.',
+          },
+          this.orderRows(order, items),
+          { type: 'divider' },
+          {
+            type: 'fields',
+            fields: [
+              {
+                label: 'Cliente',
+                value: `${order.shippingFirstName} ${order.shippingLastName}`,
+              },
+              {
+                label: 'WhatsApp',
+                value: order.shippingPhone || 'No indicado',
+              },
+              { label: 'Correo', value: customerEmail || 'No indicado' },
+              { label: 'Dirección', value: address.join(', ') },
+              { label: 'Notas', value: order.notes || 'Ninguna' },
+            ],
+          },
+        ],
+      },
       manager,
     );
   }
@@ -577,8 +634,16 @@ export class OrdersService {
             await this.mail.enqueue(
               `order:${order.id}:paid`,
               order.user.email,
-              `Pedido ${order.orderNumber} confirmado`,
-              `Hola ${order.user.name}, confirmamos el pago de tu pedido ${order.orderNumber}. Puedes seguir su estado en tu cuenta de Mila Raffo.`,
+              `Tu pedido ${order.orderNumber} está confirmado`,
+              {
+                title: 'Tu pedido está confirmado',
+                preview: 'Recibimos tu pago.',
+                blocks: [
+                  { type: 'text', text: `Gracias, ${order.user.name}. Recibimos el pago de tu pedido ${order.orderNumber}. Te avisaremos por correo cuando lo enviemos.` },
+                  ordersButton(),
+                  contactNote('¿Alguna duda? Escríbenos a'),
+                ],
+              },
               manager,
             );
           }
