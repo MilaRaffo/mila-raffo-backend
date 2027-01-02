@@ -74,9 +74,7 @@ const textBlock = (block: EmailBlock): string => {
     case 'text':
       return [block.strong, block.text].filter(Boolean).join(' ');
     case 'note':
-      return block.link
-        ? `${block.text} ${textLink(block.link)}`
-        : block.text;
+      return block.link ? `${block.text} ${textLink(block.link)}` : block.text;
     case 'button':
       return `${block.label}: ${block.url}`;
     case 'divider':

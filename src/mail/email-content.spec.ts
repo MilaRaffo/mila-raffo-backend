@@ -1,4 +1,5 @@
 import {
+  contactNote,
   type EmailContent,
   parseEmail,
   renderHtml,
@@ -50,5 +51,20 @@ describe('email content', () => {
     };
     expect(renderHtml(email)).toContain('Uno<br>Dos');
     expect(renderText(email)).toContain('Detalle: Uno\nDos');
+  });
+
+  it('names links in the text version without repeating addresses', () => {
+    const url = 'https://milaraffo.com/recuperar-contrasena';
+    const text = renderText({
+      title: 'Cuenta',
+      blocks: [
+        { type: 'note', text: 'Si vence,', link: { label: 'pide otro', url } },
+        { type: 'note', text: 'Copia', link: { label: url, url } },
+        contactNote('Escríbenos a'),
+      ],
+    });
+    expect(text).toContain(`Si vence, pide otro: ${url}`);
+    expect(text).toContain(`Copia ${url}`);
+    expect(text).toContain('Escríbenos a hola@milaraffo.com');
   });
 });
