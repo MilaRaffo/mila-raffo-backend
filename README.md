@@ -179,4 +179,6 @@ Verifica `milaraffo.com` en Resend y añade los registros DNS que indique su pan
 
 `ORDERS_EMAIL` recibe un aviso por cada pedido nuevo. Si falta, el pedido se registra igual y queda una advertencia en los logs.
 
+El diseño de los correos está en `src/mail/email-content.ts`: cada correo se describe por bloques y se convierte en texto y HTML al enviarlo. El nombre del remitente es siempre `MilaRaffo`; de `RESEND_FROM_EMAIL` solo se usa la dirección. Las imágenes se sirven desde la tienda (`SITE_URL/correo/`).
+
 Las reclamaciones, solicitudes de pedido, confirmaciones de pago y enlaces de recuperación se encolan en `outbound_emails`. El worker intenta enviar cada 30 segundos y reintenta los fallos con espera creciente. Aplica `migrations/20261206-mail-queue-and-claims.sql` antes de desplegar con `DB_SYNCHRONIZE=false`. Los correos que lleguen a estado `failed` tras diez intentos requieren revisión operativa. El reset de contraseña vence a los 30 minutos e invalida las sesiones anteriores.

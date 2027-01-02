@@ -192,11 +192,13 @@ describe('UserPasswordController', () => {
     const [saved] = saveReset.mock.calls[0] as [PasswordReset];
     const hours = (saved.expiresAt.getTime() - before) / 3_600_000;
     expect(hours).toBeCloseTo(24, 1);
-    const [key, recipient, , body] = enqueue.mock.calls[0] as string[];
+    const [key, recipient, , content] = enqueue.mock.calls[0] as unknown[];
     // La cola borra el cuerpo enviado según este prefijo.
     expect(key).toBe('password-reset:reset-id');
     expect(recipient).toBe('ana@example.com');
-    expect(body).toMatch(/\/restablecer-contrasena\?token=[0-9a-f]{64}/);
+    expect(JSON.stringify(content)).toMatch(
+      /\/restablecer-contrasena\?token=[0-9a-f]{64}/,
+    );
     expect((enqueue.mock.calls[0] as unknown[])[4]).toBe(transactional);
     expect(JSON.stringify(response.body)).not.toContain('token');
   });

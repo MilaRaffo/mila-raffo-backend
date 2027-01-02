@@ -4,6 +4,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, LessThanOrEqual, Repository } from 'typeorm';
 import { OutboundEmail } from './entities/outbound-email.entity';
 import { MailService } from './mail.service';
+import { type EmailContent, serializeEmail } from './email-content';
 
 @Injectable()
 export class MailQueueService {
@@ -13,9 +14,9 @@ export class MailQueueService {
     private readonly mail: MailService,
   ) {}
 
-  async enqueue(key: string, recipient: string, subject: string, body: string, manager?: EntityManager) {
+  async enqueue(key: string, recipient: string, subject: string, content: EmailContent, manager?: EntityManager) {
     const repo = manager?.getRepository(OutboundEmail) ?? this.emails;
-    await repo.createQueryBuilder().insert().values({ key, recipient, subject, body })
+    await repo.createQueryBuilder().insert().values({ key, recipient, subject, body: serializeEmail(content) })
       .orIgnore().execute();
   }
 

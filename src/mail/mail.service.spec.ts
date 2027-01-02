@@ -1,4 +1,5 @@
 import { ServiceUnavailableException } from '@nestjs/common';
+import { serializeEmail } from './email-content';
 import { MailService } from './mail.service';
 
 describe('MailService', () => {
@@ -30,11 +31,29 @@ describe('MailService', () => {
     expect(fetchMock).toHaveBeenCalledWith('https://api.resend.com/emails', expect.objectContaining({
       method: 'POST',
       body: JSON.stringify({
-        from: 'Mila Raffo <hello@milaraffo.com>',
+        from: 'MilaRaffo <hello@milaraffo.com>',
         to: ['client@example.com'],
         subject: 'Subject',
         text: 'Body',
       }),
     }));
   });
+
+  it.each(['hello@milaraffo.com', 'Otro <hello@milaraffo.com>'])(
+    'sends designed emails as text and HTML under the brand name (%s)',
+    async (from) => {
+      process.env.RESEND_API_KEY = 'test-key';
+      process.env.RESEND_FROM_EMAIL = from;
+      const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true } as Response);
+
+      await service.send('ana@example.com', 'Subject', serializeEmail({
+        title: 'Hola', blocks: [{ type: 'button', label: 'Abrir', url: 'https://milaraffo.com/x' }],
+      }));
+
+      const sent = JSON.parse(fetchMock.mock.calls[0][1]!.body as string) as Record<string, string>;
+      expect(sent.from).toBe('MilaRaffo <hello@milaraffo.com>');
+      expect(sent.text).toContain('Abrir: https://milaraffo.com/x');
+      expect(sent.html).toContain('href="https://milaraffo.com/x"');
+    },
+  );
 });
